@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Recall REST API
   version: 1.0.0
-  description: Контракт REST API системи Recall (Розділ 2, підрозділ 2.5). Автентифікація — JWT Bearer (access 15 хв, refresh 30 днів з ротацією). Помилки — application/problem+json (RFC 9457). Ідентифікатори в шляху — лише UUID. Пагінація — page і limit (limit ≤ 100). Токени і паролі не передаються в query; одноразові токени з листів передаються у фрагменті посилання (#token=…), який не надсилається на сервер. Ліміт JSON-тіла 100 КБ, файлу 10 МБ. Location повертається лише для ресурсів з операцією GET. Розширення x-srs і x-roles містять трасування до SRS і ролі в курсі для матриці маршрутів.
+  description: Контракт REST API системи Recall (Розділ 2, підрозділ 2.5). Автентифікація — JWT Bearer (access 15 хв, refresh 30 днів з ротацією). Помилки — application/problem+json (RFC 9457). Ідентифікатори в шляху — лише UUID. Пагінація — page і limit (limit ≤ 100). Токени і паролі не передаються в query; одноразові токени з листів передаються у фрагменті посилання (#token=…), який не надсилається на сервер. Ліміт JSON-тіла 100 КБ, файлу 10 МБ. Location повертається лише для ресурсів з операцією GET. Розширення x-srs і x-roles містять трасування до SRS і ролі в курсі для матриці маршрутів. Мобільний клієнт передає заголовок X-App-Version (семантична версія); версія, нижча за MIN_APP_VERSION, → 426 (SRS-FUN-81). Користувач, який не прийняв поточну версію умов використання, отримує 403 terms-not-accepted на всіх операціях, крім GET /me, PUT /me/terms-acceptance і POST /auth/logout (SRS-FUN-82). Видалений курс і його вкладені ресурси повертають 404 (SRS-FUN-66).
   license:
     name: Proprietary — дипломний проєкт
     url: https://github.com/MarcoGr11/Recall
@@ -33,7 +33,9 @@ tags:
   - name: Mock tests
     description: Пробні тести до контрольних заходів.
   - name: Monitoring
-    description: Теплова карта і підтвердження засвоєння.
+    description: Теплова карта, підтвердження засвоєння, знімок активних спроб і результати пробних тестів групи.
+  - name: Progress
+    description: Власний прогрес студента та історія спроб.
 paths:
   /auth/register:
     post:
@@ -44,6 +46,7 @@ paths:
       description: "Для нової адреси створює обліковий запис з непідтвердженою поштою і надсилає лист з посиланням підтвердження (строк дії 24 год); пароль хешується Argon2id. Для вже зареєстрованої адреси обліковий запис не змінюється, а на адресу надсилається лист «обліковий запис уже існує» з посиланням на відновлення пароля. Пароль з переліку 100 000 поширених паролів → 422 password-too-common (перевірка до пошуку адреси, тому не розкриває її існування). Відповідь завжди 202, пароль хешується і для наявної адреси, лист надсилається після відповіді: ні код, ні час відповіді не розкривають існування облікового запису (захист від user enumeration, OWASP A07:2021)."
       x-srs:
         - SRS-FUN-01
+        - SRS-FUN-82
         - SRS-NFR-SEC-03
         - SRS-NFR-SEC-08
       security: []
@@ -57,6 +60,7 @@ paths:
               email: o.koval@chnu.edu.ua
               password: Kv9#plume-river
               displayName: Олена Коваль
+              termsVersion: "2026-11"
       responses:
         "202":
           description: Запит прийнято; лист надіслано на вказану адресу.
@@ -68,6 +72,8 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -102,6 +108,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -136,6 +144,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -186,6 +196,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -232,6 +244,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -266,6 +280,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -300,6 +316,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -338,6 +356,8 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -365,9 +385,66 @@ paths:
                 email: o.koval@chnu.edu.ua
                 displayName: Олена Коваль
                 emailVerified: true
+                termsVersion: "2026-11"
+                termsAcceptedAt: "2026-11-24T09:15:00Z"
+                currentTermsVersion: "2026-11"
                 createdAt: "2026-11-24T09:15:00Z"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /me/terms-acceptance:
+    put:
+      tags:
+        - Me
+      operationId: acceptTerms
+      summary: Прийняття умов використання
+      description: |-
+        Фіксує прийняту версію умов використання і політики обробки персональних даних та час прийняття (users.terms_version, users.terms_accepted_at). Версія, що не збігається з поточною, → 422 terms-version-mismatch. Повторне прийняття тієї самої версії не змінює час.
+      x-srs:
+        - SRS-FUN-82
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TermsAcceptance"
+            example:
+              termsVersion: "2026-11"
+      responses:
+        "200":
+          description: Умови прийнято.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserProfile"
+              example:
+                id: 0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                email: o.koval@chnu.edu.ua
+                displayName: Олена Коваль
+                emailVerified: true
+                termsVersion: "2026-11"
+                termsAcceptedAt: "2026-11-25T08:00:00Z"
+                currentTermsVersion: "2026-11"
+                createdAt: "2026-11-24T09:15:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -380,7 +457,7 @@ paths:
         - Me
       operationId: deleteMyAccount
       summary: Видалення облікового запису
-      description: Після повторної автентифікації поточним паролем знеособлює обліковий запис (deleted_at, email і display_name), відкликає токени; відповіді зберігаються знеособленими для агрегатів курсу. Невірний пароль → 403 reauthentication-failed. Власник курсу спершу видаляє свої курси, інакше 409 owner-has-courses. Операція оформлена як POST до підресурсу, оскільки OpenAPI 3.0.3 не визначає тіла запиту для DELETE.
+      description: Після повторної автентифікації поточним паролем псевдонімізує обліковий запис (deleted_at, email і display_name), відкликає токени; відповіді зберігаються псевдонімізованими для агрегатів курсу. Невірний пароль → 403 reauthentication-failed. Власник курсу спершу передає власність (POST /courses/{courseId}/ownership-transfer) або видаляє свої курси, інакше 409 owner-has-courses. Операція оформлена як POST до підресурсу, оскільки OpenAPI 3.0.3 не визначає тіла запиту для DELETE.
       x-srs:
         - SRS-FUN-48
       requestBody:
@@ -406,6 +483,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -419,13 +498,14 @@ paths:
       operationId: getDailyPlan
       summary: План на день
       description: |-
-        Повертає попередній перегляд плану з тем-кандидатів усіх курсів, де користувач має роль student (перевіряє PlanController через AccessPolicyService; жодного такого курсу → 403): ліміт 30 питань, 2…8 на тему пропорційно пріоритету P, не більше 15 тем. Питання видаються під час POST /attempts у режимі daily_plan за планом, сформованим повторно.
+        Повертає попередній перегляд плану з тем-кандидатів усіх курсів, де користувач має роль student: ліміт 30 питань, 3…8 на тему пропорційно пріоритету P := min(d_overdue, 10) + 10 / max(1, d_event), не більше 8 тем, з них не більше 2 тем підтримки завершених курсів (≤ 6 питань), не більше 3 нових тем. Стан completed — сьогодні вже є завершена спроба daily_plan; стан empty з причиною reason: no-courses (жодного курсу з роллю student), no-questions (немає доступних схвалених питань), all-done (немає тем-кандидатів). Питання видаються під час POST /attempts у режимі daily_plan за планом, сформованим повторно (алгоритм — підрозділ 2.8.2).
 
         Ролі: student.
       x-srs:
         - SRS-FUN-20
         - SRS-FUN-21
         - SRS-FUN-50
+        - SRS-FUN-58
       x-roles:
         - student
       responses:
@@ -437,11 +517,13 @@ paths:
                 $ref: "#/components/schemas/DailyPlan"
               example:
                 date: "2026-11-24"
+                state: ready
                 totalQuestions: 8
                 topics:
                   - courseId: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
                     topicId: 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
                     topicTitle: Нормалізація баз даних
+                    list: active
                     priority: 5
                     overdueDays: 3
                     daysToEvent: 5
@@ -450,6 +532,7 @@ paths:
                   - courseId: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
                     topicId: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
                     topicTitle: Індекси B-Tree
+                    list: active
                     priority: 2
                     overdueDays: 0
                     daysToEvent: 5
@@ -457,8 +540,96 @@ paths:
                     nextReview: "2026-11-24"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /me/topics:
+    get:
+      tags:
+        - Progress
+      operationId: listMyTopics
+      summary: Власний прогрес за темами
+      description: |-
+        Повертає для кожної неархівної теми курсів, де користувач має роль student, засвоєння за останніми 10 відповідями (SRS-FUN-46), кількість відповідей, дату наступного повторення, стан підтвердження засвоєння і ознаку завершеного курсу. Дані дерева знань мобільного клієнта (SRS-FUN-61). Користувач без ролі student отримує порожній перелік.
+      x-srs:
+        - SRS-FUN-60
+        - SRS-FUN-61
+        - SRS-FUN-68
+      responses:
+        "200":
+          description: Прогрес за темами.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyTopicList"
+              example:
+                items:
+                  - courseId: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
+                    courseTitle: Бази даних
+                    courseCompleted: false
+                    topicId: 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
+                    topicTitle: Нормалізація баз даних
+                    position: 1
+                    mastery: 0.7
+                    answered: 14
+                    nextReview: "2026-11-27"
+                    confirmedAt: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /me/attempts:
+    get:
+      tags:
+        - Progress
+      operationId: listMyAttempts
+      summary: Історія власних спроб
+      description: |-
+        Повертає сторінковану історію спроб поточного користувача за спаданням часу початку: режим, курс, статус, час, кількість питань і правильних відповідей. Чужі спроби не повертаються (SRS-FUN-54).
+      x-srs:
+        - SRS-FUN-60
+        - SRS-FUN-54
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Сторінка спроб.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyAttemptPage"
+              example:
+                items:
+                  - id: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
+                    mode: daily_plan
+                    status: finished
+                    courseId: null
+                    controlEventId: null
+                    startedAt: "2026-11-24T18:00:00Z"
+                    finishedAt: "2026-11-24T18:21:00Z"
+                    totalQuestions: 24
+                    correctCount: 19
+                page: 1
+                limit: 20
+                total: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -506,6 +677,41 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /me/memberships/{courseId}:
+    delete:
+      tags:
+        - Courses
+      operationId: leaveCourse
+      summary: Самостійний вихід з курсу
+      description: |-
+        Видаляє членство поточного користувача з роллю student або co_instructor і завершує його незавершені спроби з питаннями курсу зі статусом expired без оновлення ReviewState (SRS-FUN-67). Owner не може вийти без передачі власності → 409 owner-cannot-leave. Користувач не є учасником курсу → 404.
+      x-srs:
+        - SRS-FUN-69
+        - SRS-FUN-67
+        - SRS-FUN-12
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "204":
+          description: Членство припинено.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -536,6 +742,7 @@ paths:
                   - id: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
                     title: Бази даних
                     myRole: owner
+                    completed: false
                     createdAt: "2026-11-24T09:30:00Z"
                 page: 1
                 limit: 20
@@ -544,6 +751,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -581,6 +790,7 @@ paths:
                 id: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
                 title: Бази даних
                 myRole: owner
+                completed: false
                 createdAt: "2026-11-24T09:30:00Z"
           headers:
             Location:
@@ -593,6 +803,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -628,6 +840,7 @@ paths:
                 id: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
                 title: Бази даних
                 myRole: owner
+                completed: false
                 createdAt: "2026-11-24T09:30:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -637,6 +850,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -677,6 +892,7 @@ paths:
                 id: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
                 title: Бази даних і SQL
                 myRole: owner
+                completed: false
                 createdAt: "2026-11-24T09:30:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -690,6 +906,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -723,6 +941,121 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /courses/{courseId}/ownership-transfer:
+    post:
+      tags:
+        - Courses
+      operationId: transferOwnership
+      summary: Передача власності курсу
+      description: |-
+        Після повторної автентифікації поточним паролем в одній транзакції призначає учаснику з роллю co_instructor роль owner, а попередньому owner — роль co_instructor; дія фіксується в журналі. Невірний пароль → 403 reauthentication-failed; учасник іншої ролі або не учасник курсу → 422 transfer-target-invalid.
+
+        Ролі: owner.
+      x-srs:
+        - SRS-FUN-65
+        - SRS-FUN-06
+        - SRS-FUN-12
+      x-roles:
+        - owner
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OwnershipTransfer"
+            example:
+              newOwnerId: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
+              password: Kv9#plume-river
+      responses:
+        "204":
+          description: Власність передано.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /courses/{courseId}/copies:
+    post:
+      tags:
+        - Courses
+      operationId: copyCourse
+      summary: Копіювання курсу на новий навчальний рік
+      description: |-
+        Створює новий курс з назвою з тіла запиту, темами в тому самому порядку і схваленими питаннями з джерелами manual і lecture; учасники, коди, контрольні заходи, PDF, зразки, спроби і ReviewState не копіюються. Автор запиту стає owner копії. Пріоритет Should.
+
+        Ролі: owner.
+      x-srs:
+        - SRS-FUN-80
+        - SRS-FUN-12
+      x-roles:
+        - owner
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CourseCopy"
+            example:
+              title: Бази даних (2027/2028)
+      responses:
+        "201":
+          description: Копію створено.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Course"
+              example:
+                id: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
+                title: Бази даних (2027/2028)
+                myRole: owner
+                completed: false
+                createdAt: "2027-08-25T09:00:00Z"
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -736,10 +1069,11 @@ paths:
       operationId: listMembers
       summary: Учасники курсу
       description: |-
-        Повертає учасників курсу з ролями.
+        Повертає учасників курсу з ролями і корпоративною поштою для ідентифікації студента за псевдонімом.
 
         Ролі: owner, co_instructor.
       x-srs:
+        - SRS-FUN-76
         - SRS-FUN-03
       x-roles:
         - owner
@@ -759,6 +1093,7 @@ paths:
                 items:
                   - userId: 0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
                     displayName: Олена Коваль
+                    email: o.koval@chnu.edu.ua
                     role: student
                     joinedAt: "2026-11-24T09:20:00Z"
                 page: 1
@@ -772,6 +1107,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -785,11 +1122,12 @@ paths:
       operationId: removeMember
       summary: Виключення учасника
       description: |-
-        Виключає учасника з курсу; роль owner не знімається.
+        Виключає учасника з курсу; роль owner не знімається (409). В одній транзакції незавершені спроби учасника з питаннями курсу завершуються зі статусом expired без оновлення ReviewState, з'єднання учасника виключаються з кімнати курсу.
 
         Ролі: owner.
       x-srs:
         - SRS-FUN-06
+        - SRS-FUN-67
         - SRS-FUN-12
       x-roles:
         - owner
@@ -809,6 +1147,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -847,6 +1187,7 @@ paths:
                     role: student
                     expiresAt: "2026-12-01T09:40:00Z"
                     revokedAt: null
+                    usedAt: null
                     createdAt: "2026-11-24T09:40:00Z"
                 page: 1
                 limit: 20
@@ -859,6 +1200,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -902,6 +1245,7 @@ paths:
                 role: student
                 expiresAt: "2026-12-01T09:40:00Z"
                 revokedAt: null
+                usedAt: null
                 createdAt: "2026-11-24T09:40:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -915,6 +1259,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -950,6 +1296,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -974,6 +1322,13 @@ paths:
         - student
       parameters:
         - $ref: "#/components/parameters/CourseId"
+        - name: includeArchived
+          in: query
+          required: false
+          description: Повертати також архівні теми.
+          schema:
+            type: boolean
+            default: false
       responses:
         "200":
           description: Теми.
@@ -994,6 +1349,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1050,6 +1407,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1063,10 +1422,11 @@ paths:
       operationId: updateTopic
       summary: Зміна теми
       description: |-
-        Змінює назву або позицію теми.
+        Змінює назву або позицію теми; archived: true архівує тему (archived_at), false — скасовує архівацію. Архівна тема не входить до плану на день, практики, нових контрольних заходів і генерації; відповіді, ReviewState і питання зберігаються (SRS-FUN-64).
 
         Ролі: owner, co_instructor.
       x-srs:
+        - SRS-FUN-64
         - SRS-FUN-07
         - SRS-FUN-12
       x-roles:
@@ -1108,6 +1468,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1145,6 +1507,7 @@ paths:
                 items:
                   - id: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
                     type: module
+                    title: Модульний контроль 1
                     eventDate: "2026-11-29"
                     topicIds:
                       - 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
@@ -1159,6 +1522,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1190,6 +1555,7 @@ paths:
               $ref: "#/components/schemas/ControlEventCreate"
             example:
               type: module
+              title: Модульний контроль 1
               eventDate: "2026-11-29"
               topicIds:
                 - 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
@@ -1203,6 +1569,7 @@ paths:
               example:
                 id: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
                 type: module
+                title: Модульний контроль 1
                 eventDate: "2026-11-29"
                 topicIds:
                   - 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
@@ -1220,6 +1587,8 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1233,7 +1602,7 @@ paths:
       operationId: updateControlEvent
       summary: Зміна контрольного заходу
       description: |-
-        Змінює тип, дату або теми заходу.
+        Змінює тип, назву, дату або теми заходу.
 
         Ролі: owner, co_instructor.
       x-srs:
@@ -1263,6 +1632,7 @@ paths:
               example:
                 id: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
                 type: module
+                title: Модульний контроль 1
                 eventDate: "2026-12-01"
                 topicIds:
                   - 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
@@ -1280,6 +1650,47 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      tags:
+        - Content
+      operationId: deleteControlEvent
+      summary: Видалення контрольного заходу
+      description: |-
+        Видаляє захід без залежностей (зразків тестів, пробного тесту і спроб); інакше 409 has-dependencies. Дія фіксується в журналі.
+
+        Ролі: owner, co_instructor.
+      x-srs:
+        - SRS-FUN-64
+        - SRS-FUN-12
+      x-roles:
+        - owner
+        - co_instructor
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ControlEventId"
+      responses:
+        "204":
+          description: Захід видалено.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1332,6 +1743,48 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /courses/{courseId}/lecture-materials/{lectureMaterialId}:
+    delete:
+      tags:
+        - Content
+      operationId: deleteLectureMaterial
+      summary: Видалення лекційного матеріалу
+      description: |-
+        Видаляє матеріал і файл PDF без задач генерації; матеріал, за яким є задача генерації, → 409 has-dependencies. Дія фіксується в журналі.
+
+        Ролі: owner, co_instructor.
+      x-srs:
+        - SRS-FUN-64
+        - SRS-FUN-12
+      x-roles:
+        - owner
+        - co_instructor
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/LectureMaterialId"
+      responses:
+        "204":
+          description: Матеріал видалено.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1397,6 +1850,8 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1452,6 +1907,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1522,6 +1979,8 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1535,11 +1994,12 @@ paths:
       operationId: createGenerationJob
       summary: Постановка задачі генерації
       description: |-
-        Записує GenerationJob (id — UUID, на нього вказує Location) і ставить задачу в чергу BullMQ з ідентифікатором задачі черги, що дорівнює серверному idempotency_key (SHA-256), і повертає 202 без очікування Claude API. Наявна незавершена задача з тим самим idempotency_key повертається без створення нової. lectureMaterialId або sourceTestId іншого курсу → 404.
+        Записує GenerationJob (id — UUID, на нього вказує Location) і ставить задачу в чергу BullMQ з ідентифікатором задачі черги, що дорівнює серверному idempotency_key (SHA-256), і повертає 202 без очікування Claude API. Наявна незавершена задача з тим самим idempotency_key повертається без створення нової. Для lecture_test задається questionCount (5…20, за замовчуванням 10); regenerate: true ставить повторну генерацію з generation_no + 1 для додаткових питань з того самого матеріалу. Для mock_questions створюється ⌈N / 5⌉ задач-партій по 5 питань зразка (N — кількість питань структури), Location вказує на першу. Ліміт вартості перевіряється загалом і для курсу (0,5 USD на добу) → 429 budget-exceeded. lectureMaterialId або sourceTestId іншого курсу → 404; архівна тема матеріалу → 422.
 
         Ролі: owner, co_instructor.
       x-srs:
         - SRS-FUN-22
+        - SRS-FUN-31
         - SRS-NFR-ASYNC-01
         - SRS-NFR-REL-02
         - SRS-NFR-COST-02
@@ -1558,25 +2018,30 @@ paths:
             example:
               type: lecture_test
               lectureMaterialId: 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
+              questionCount: 10
+              regenerate: false
       responses:
         "202":
           description: Задачу прийнято.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/GenerationJob"
+                $ref: "#/components/schemas/GenerationJobBatch"
               example:
-                id: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
-                courseId: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
-                type: lecture_test
-                status: queued
-                generationNo: 1
-                attemptsMade: 0
-                error: null
-                draftsCount: 0
-                createdAt: "2026-11-24T10:20:00Z"
-                startedAt: null
-                finishedAt: null
+                items:
+                  - id: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
+                    courseId: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
+                    type: lecture_test
+                    status: queued
+                    generationNo: 1
+                    questionCount: 10
+                    batchNo: null
+                    attemptsMade: 0
+                    error: null
+                    draftsCount: 0
+                    createdAt: "2026-11-24T10:20:00Z"
+                    startedAt: null
+                    finishedAt: null
           headers:
             Location:
               $ref: "#/components/headers/Location"
@@ -1596,6 +2061,73 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    get:
+      tags:
+        - Generation
+      operationId: listGenerationJobs
+      summary: Перелік задач генерації курсу
+      description: |-
+        Повертає сторінку задач генерації курсу за спаданням часу створення з фільтром за статусом.
+
+        Ролі: owner, co_instructor.
+      x-srs:
+        - SRS-FUN-73
+      x-roles:
+        - owner
+        - co_instructor
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - name: status
+          in: query
+          required: false
+          description: Фільтр за статусом задачі.
+          schema:
+            $ref: "#/components/schemas/GenerationJobStatus"
+      responses:
+        "200":
+          description: Сторінка задач.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerationJobPage"
+              example:
+                items:
+                  - id: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
+                    courseId: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
+                    type: mock_questions
+                    status: done
+                    generationNo: 1
+                    questionCount: null
+                    batchNo: 1
+                    attemptsMade: 1
+                    error: null
+                    draftsCount: 12
+                    createdAt: "2026-11-24T10:20:00Z"
+                    startedAt: "2026-11-24T10:20:02Z"
+                    finishedAt: "2026-11-24T10:20:48Z"
+                page: 1
+                limit: 20
+                total: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1633,6 +2165,8 @@ paths:
                 type: lecture_test
                 status: done
                 generationNo: 1
+                questionCount: 10
+                batchNo: null
                 attemptsMade: 1
                 error: null
                 draftsCount: 10
@@ -1647,6 +2181,55 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /courses/{courseId}/generation-budget:
+    get:
+      tags:
+        - Generation
+      operationId: getGenerationBudget
+      summary: Стан бюджету генерації
+      description: |-
+        Повертає добовий ліміт вартості генерації і використану частину (фактична вартість і резерв) загалом і для курсу, а також час скидання лічильників. Пріоритет Should.
+
+        Ролі: owner, co_instructor.
+      x-srs:
+        - SRS-FUN-75
+        - SRS-NFR-COST-02
+      x-roles:
+        - owner
+        - co_instructor
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "200":
+          description: Стан бюджету.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerationBudget"
+              example:
+                dailyLimitUsd: 2
+                dailyUsedUsd: 0.4123
+                courseLimitUsd: 0.5
+                courseUsedUsd: 0.0912
+                resetsAt: "2026-11-25T00:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1722,6 +2305,7 @@ paths:
                     version: 1
                     generationJobId: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
                     rejectReason: null
+                    replacesQuestionId: null
                     createdAt: "2026-11-24T10:20:41Z"
                 page: 1
                 limit: 20
@@ -1734,6 +2318,350 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      tags:
+        - Moderation
+      operationId: createQuestion
+      summary: Ручне створення питання
+      description: |-
+        Створює питання викладача в темі курсу одразу зі статусом approved, source = manual, approved_by і created_by — автор дії. Валідація та сама, що для згенерованих питань: single — рівно один правильний варіант, multi — щонайменше один; архівна тема → 422. Схоже питання (J ≥ 0,8) позначається duplicateOfId. Дія фіксується в журналі.
+
+        Ролі: owner, co_instructor.
+      x-srs:
+        - SRS-FUN-56
+        - SRS-FUN-78
+        - SRS-FUN-12
+      x-roles:
+        - owner
+        - co_instructor
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuestionCreate"
+            example:
+              topicId: 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
+              type: single
+              stem: Яка нормальна форма усуває транзитивні залежності?
+              explanation: Третя нормальна форма вимагає відсутності транзитивних залежностей неключових атрибутів від ключа.
+              options:
+                - text: 2НФ
+                  isCorrect: false
+                - text: 3НФ
+                  isCorrect: true
+                - text: 1НФ
+                  isCorrect: false
+      responses:
+        "201":
+          description: Питання створено.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Question"
+              example:
+                id: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
+                topicId: 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
+                type: single
+                status: approved
+                source: manual
+                stem: Яка нормальна форма усуває транзитивні залежності?
+                explanation: Третя нормальна форма вимагає відсутності транзитивних залежностей неключових атрибутів від ключа.
+                options:
+                  - id: 0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                    text: 2НФ
+                    isCorrect: false
+                    position: 1
+                  - id: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
+                    text: 3НФ
+                    isCorrect: true
+                    position: 2
+                version: 1
+                generationJobId: null
+                rejectReason: null
+                replacesQuestionId: null
+                duplicateOfId: null
+                createdAt: "2026-11-25T10:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /courses/{courseId}/question-imports:
+    post:
+      tags:
+        - Moderation
+      operationId: importQuestions
+      summary: Імпорт питань з CSV або JSON
+      description: |-
+        Імпортує питання курсу з файлу CSV (UTF-8, RFC 4180) або JSON (формат — підрозділ 2.5, приклад docs/api/examples/questions-import.csv): файл ≤ 1 МБ (більший → 413), ≤ 500 питань; тема визначається за topicPosition. Імпорт виконується за принципом «усе або нічого»: за будь-якої помилки не створюється жодного питання, відповідь 422 import-invalid містить errors[] з pointer /rows/{номер рядка CSV}/{поле} або /questions/{індекс}/{поле}. Імпортовані питання отримують статус approved і source = manual. Пріоритет Should.
+
+        Ролі: owner, co_instructor.
+      x-srs:
+        - SRS-FUN-57
+        - SRS-FUN-78
+        - SRS-FUN-12
+      x-roles:
+        - owner
+        - co_instructor
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/QuestionImportUpload"
+            encoding:
+              file:
+                contentType: text/csv, application/json
+      responses:
+        "201":
+          description: Питання імпортовано.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuestionImportResult"
+              example:
+                created: 3
+                duplicateWarnings:
+                  - row: 4
+                    duplicateOfId: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /courses/{courseId}/question-approvals:
+    post:
+      tags:
+        - Moderation
+      operationId: approveQuestions
+      summary: Масове схвалення чернеток
+      description: |-
+        Схвалює до 100 чернеток атомарно з перевіркою версії кожної: якщо хоча б одна має іншу версію або вже не є draft, жодну не схвалено, відповідь 409 version-conflict містить errors[] з pointer /items/{індекс}. Кожне схвалення фіксується в журналі.
+
+        Ролі: owner, co_instructor.
+      x-srs:
+        - SRS-FUN-72
+        - SRS-FUN-28
+        - SRS-FUN-12
+      x-roles:
+        - owner
+        - co_instructor
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuestionBulkApproval"
+            example:
+              items:
+                - questionId: 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
+                  version: 1
+                - questionId: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
+                  version: 2
+      responses:
+        "200":
+          description: Чернетки схвалено.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuestionBulkApprovalResult"
+              example:
+                approved: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /courses/{courseId}/question-reports:
+    get:
+      tags:
+        - Moderation
+      operationId: listQuestionReports
+      summary: Повідомлення про помилки в питаннях
+      description: |-
+        Повертає сторінку повідомлень студентів про помилки в питаннях курсу з фільтром за станом (за замовчуванням open), за зростанням часу створення. Пріоритет Should.
+
+        Ролі: owner, co_instructor.
+      x-srs:
+        - SRS-FUN-77
+      x-roles:
+        - owner
+        - co_instructor
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - name: status
+          in: query
+          required: false
+          description: Фільтр за станом повідомлення.
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/QuestionReportStatus"
+            default: open
+      responses:
+        "200":
+          description: Сторінка повідомлень.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuestionReportPage"
+              example:
+                items:
+                  - id: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
+                    questionId: 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
+                    userId: 0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                    displayName: Олена Коваль
+                    reason: wrong_answer
+                    comment: Правильною є відповідь 3НФ, а не 2НФ.
+                    status: open
+                    createdAt: "2026-11-25T18:00:00Z"
+                    resolvedAt: null
+                page: 1
+                limit: 20
+                total: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /courses/{courseId}/question-reports/{reportId}:
+    patch:
+      tags:
+        - Moderation
+      operationId: resolveQuestionReport
+      summary: Закриття повідомлення про помилку
+      description: |-
+        Закриває відкрите повідомлення як виправлене (resolved) або відхилене (rejected) з фіксацією resolved_by і часу; закрите повідомлення → 409. Пріоритет Should.
+
+        Ролі: owner, co_instructor.
+      x-srs:
+        - SRS-FUN-77
+        - SRS-FUN-12
+      x-roles:
+        - owner
+        - co_instructor
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ReportId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuestionReportResolution"
+            example:
+              status: resolved
+      responses:
+        "200":
+          description: Повідомлення закрито.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QuestionReport"
+              example:
+                id: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
+                questionId: 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
+                userId: 0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                displayName: Олена Коваль
+                reason: wrong_answer
+                comment: Правильною є відповідь 3НФ, а не 2НФ.
+                status: resolved
+                createdAt: "2026-11-25T18:00:00Z"
+                resolvedAt: "2026-11-26T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1745,12 +2673,13 @@ paths:
       tags:
         - Moderation
       operationId: updateQuestion
-      summary: Редагування чернетки
+      summary: Редагування питання
       description: |-
-        Редагує чернетку з перевіркою версії (оптимістичне блокування).
+        Редагує чернетку з перевіркою версії (оптимістичне блокування). Для схваленого питання дозволено змінювати лише текстові поля (stem, explanation, тексти варіантів options[].text) без зміни типу, теми, кількості і правильності варіантів; version збільшується на 1, відповіді зберігаються. Інша зміна схваленого питання, а також редагування відхиленого або вилученого → 422 question-not-editable.
 
         Ролі: owner, co_instructor.
       x-srs:
+        - SRS-FUN-63
         - SRS-FUN-28
         - SRS-FUN-12
       x-roles:
@@ -1795,6 +2724,7 @@ paths:
                 version: 2
                 generationJobId: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
                 rejectReason: null
+                replacesQuestionId: null
                 createdAt: "2026-11-24T10:20:41Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -1812,6 +2742,8 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1873,6 +2805,7 @@ paths:
                 version: 2
                 generationJobId: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
                 rejectReason: null
+                replacesQuestionId: null
                 createdAt: "2026-11-24T10:20:41Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -1888,6 +2821,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1949,6 +2884,7 @@ paths:
                 version: 2
                 generationJobId: 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
                 rejectReason: Дистрактор 2НФ не відповідає темі лекції.
+                replacesQuestionId: null
                 createdAt: "2026-11-24T10:20:41Z"
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -1964,6 +2900,114 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /courses/{courseId}/questions/{questionId}/retirement:
+    post:
+      tags:
+        - Moderation
+      operationId: retireQuestion
+      summary: Вилучення схваленого питання
+      description: |-
+        Переводить схвалене питання в статус retired з перевіркою версії: питання більше не видається в нових спробах. voidAnswers: true (питання було помилковим) позначає наявні відповіді voided — вони не враховуються в засвоєнні; ReviewState заднім числом не перераховується. Нове питання на заміну створюється POST /courses/{courseId}/questions з replacesQuestionId. Питання не в статусі approved → 422 question-not-editable.
+
+        Ролі: owner, co_instructor.
+      x-srs:
+        - SRS-FUN-63
+        - SRS-FUN-12
+      x-roles:
+        - owner
+        - co_instructor
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/QuestionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuestionRetirement"
+            example:
+              version: 3
+              voidAnswers: true
+      responses:
+        "204":
+          description: Питання вилучено.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /courses/{courseId}/questions/{questionId}/reports:
+    post:
+      tags:
+        - Moderation
+      operationId: reportQuestion
+      summary: Повідомлення про помилку в питанні
+      description: |-
+        Приймає від студента повідомлення про помилку в питанні, яке він отримував у спробі (інакше 404), з категорією і коментарем до 500 символів; друге відкрите повідомлення того самого студента про питання → 409 report-already-open. Пріоритет Should.
+
+        Ролі: student.
+      x-srs:
+        - SRS-FUN-77
+      x-roles:
+        - student
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/QuestionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QuestionReportCreate"
+            example:
+              reason: wrong_answer
+              comment: Правильною є відповідь 3НФ, а не 2НФ.
+      responses:
+        "201":
+          description: Повідомлення прийнято.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -1977,7 +3021,7 @@ paths:
       operationId: startAttempt
       summary: Початок спроби
       description: |-
-        Створює спробу в режимі daily_plan, practice або mock_test і видає питання без ознаки правильності з рандомізованим порядком. deadlineAt := startedAt + ліміт часу зразка (mock_test) або startedAt + min(2 хв × кількість питань, 60 хв) (daily_plan, practice). У режимі daily_plan план формується повторно на момент запиту. Наявна незавершена спроба того самого режиму з чинним лімітом часу → 409 attempt-in-progress з членом-розширенням attemptId; прострочена спроба попередньо завершується зі статусом expired; одночасні запити впорядковує унікальний частковий індекс attempts (user_id, mode) WHERE status = 'in_progress'. План daily_plan без тем або схвалених питань → 422 plan-empty. Роль перевіряє AttemptService: student у courseId з тіла (practice, mock_test) або хоча б в одному курсі (daily_plan), інакше 403; topicId або controlEventId іншого курсу → 404.
+        Створює спробу в режимі daily_plan, practice або mock_test і видає питання без ознаки правильності з рандомізованим порядком. deadlineAt := startedAt + ліміт часу зразка (mock_test) або startedAt + min(2 хв × кількість питань, 60 хв) (daily_plan, practice). У режимі daily_plan план формується повторно на момент запиту. Наявна незавершена спроба того самого режиму з чинним лімітом часу → 409 attempt-in-progress з членом-розширенням attemptId; прострочена спроба попередньо завершується зі статусом expired; одночасні запити впорядковує унікальний частковий індекс attempts (user_id, mode) WHERE status = 'in_progress'. Порожній або вже виконаний сьогодні план daily_plan → 422 plan-empty з членом-розширенням reason (no-courses, no-questions, all-done). Спроба practice містить до 10 схвалених питань теми (спершу з неправильними відповідями студента), тема без доступних питань → 422 insufficient-question-pool; архівна тема → 422. Питання зразка (source = source_test) до дати заходу включно не видаються в daily_plan і practice. Роль перевіряє AttemptService: student у courseId з тіла (practice, mock_test) або хоча б в одному курсі (daily_plan), інакше 403; topicId або controlEventId іншого курсу → 404.
 
         Ролі: student.
       x-srs:
@@ -1988,6 +3032,8 @@ paths:
         - SRS-FUN-34
         - SRS-FUN-36
         - SRS-FUN-50
+        - SRS-FUN-58
+        - SRS-FUN-59
       x-roles:
         - student
       requestBody:
@@ -2045,6 +3091,8 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -2104,6 +3152,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -2169,6 +3219,8 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -2182,12 +3234,13 @@ paths:
       operationId: finishAttempt
       summary: Завершення спроби
       description: |-
-        Завершує спробу, обчислює q для кожної теми і один раз оновлює ReviewState (SM-2) в одній ACID-транзакції. Повторний запит повертає збережений результат.
+        Завершує спробу, обчислює q для кожної теми і в одній ACID-транзакції оновлює ReviewState (SM-2) лише для режимів daily_plan і mock_test, не частіше одного разу на тему на добу (scheduleUpdated = false, якщо стан теми вже оновлено сьогодні або режим practice). Для daily_plan і practice результат містить review з правильними варіантами і поясненнями; для mock_test — лише результати за темами. Повторний запит повертає збережений результат.
 
         Ролі: student.
       x-srs:
         - SRS-FUN-17
         - SRS-FUN-19
+        - SRS-FUN-62
         - SRS-NFR-REL-01
         - SRS-NFR-PERF-02
       x-roles:
@@ -2209,10 +3262,18 @@ paths:
                     correct: 4
                     total: 5
                     quality: 4
+                    scheduleUpdated: true
                     ef: 2.5
                     intervalDays: 6
                     repetitions: 2
                     nextReview: "2026-11-30"
+                review:
+                  - questionId: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
+                    selectedOptionIds:
+                      - 0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                    correctOptionIds:
+                      - 0190f3a2-8d2f-7e5b-8c3a-4d6e7f8a9b02
+                    explanation: Третя нормальна форма усуває транзитивні залежності.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2221,6 +3282,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -2234,7 +3297,7 @@ paths:
       operationId: recordAttemptEvents
       summary: Події антисписування
       description: |-
-        Приймає пакет буферизованих подій; повторна доставка за clientEventId не створює записів.
+        Приймає пакет буферизованих подій спроби mock_test; повторна доставка за clientEventId не створює записів. Для спроб daily_plan і practice приймаються лише накопичувальні значення totals (exitCount, awayMs) без окремих подій: сервер зберігає більше з наявного і отриманого значення (SRS-FUN-39); events для цих режимів → 422.
 
         Ролі: student.
       x-srs:
@@ -2282,6 +3345,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -2321,6 +3386,7 @@ paths:
                   - id: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
                     controlEventId: 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
                     controlEventType: module
+                    controlEventTitle: Модульний контроль 1
                     eventDate: "2026-11-29"
                     timeLimitMinutes: 40
                     questionCount: 20
@@ -2336,6 +3402,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -2380,6 +3448,7 @@ paths:
                 id: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
                 controlEventId: 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
                 controlEventType: module
+                controlEventTitle: Модульний контроль 1
                 eventDate: "2026-11-29"
                 timeLimitMinutes: 40
                 questionCount: 20
@@ -2394,6 +3463,7 @@ paths:
                 id: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
                 controlEventId: 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
                 controlEventType: module
+                controlEventTitle: Модульний контроль 1
                 eventDate: "2026-11-29"
                 timeLimitMinutes: 40
                 questionCount: 20
@@ -2412,6 +3482,106 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "422":
           $ref: "#/components/responses/UnprocessableEntity"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      tags:
+        - Mock tests
+      operationId: deleteMockTest
+      summary: Скасування публікації пробного тесту
+      description: |-
+        Видаляє опублікований пробний тест заходу, якщо за ним немає спроб; інакше 409 has-dependencies. Дія фіксується в журналі.
+
+        Ролі: owner, co_instructor.
+      x-srs:
+        - SRS-FUN-64
+        - SRS-FUN-12
+      x-roles:
+        - owner
+        - co_instructor
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ControlEventId"
+      responses:
+        "204":
+          description: Публікацію скасовано.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /courses/{courseId}/control-events/{controlEventId}/mock-test/results:
+    get:
+      tags:
+        - Monitoring
+      operationId: getMockTestResults
+      summary: Результати пробного тесту групи
+      description: |-
+        Повертає для кожного студента курсу кількість спроб пробного тесту заходу, максимальну і останню частку правильних відповідей, частку за кожною темою структури і кількість виходів із застосунку в останній спробі; сторінкування за студентами.
+
+        Ролі: owner, co_instructor.
+      x-srs:
+        - SRS-FUN-70
+        - SRS-FUN-76
+      x-roles:
+        - owner
+        - co_instructor
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/ControlEventId"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Результати групи.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MockTestResultPage"
+              example:
+                items:
+                  - userId: 0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                    displayName: Олена Коваль
+                    email: o.koval@chnu.edu.ua
+                    attempts: 2
+                    bestScore: 0.85
+                    lastScore: 0.85
+                    lastExitCount: 1
+                    topics:
+                      - topicId: 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
+                        score: 0.8
+                page: 1
+                limit: 20
+                total: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -2425,11 +3595,13 @@ paths:
       operationId: getHeatmap
       summary: Теплова карта засвоєння
       description: |-
-        Повертає засвоєння «студент × тема» з пагінацією за студентами.
+        Повертає засвоєння «студент × тема» — частку правильних серед останніх 10 відповідей без voided — з пагінацією за студентами, корпоративною поштою і часом останньої відповіді студента; для завершеного курсу карта доступна лише для читання (completed: true).
 
         Ролі: owner, co_instructor.
       x-srs:
         - SRS-FUN-46
+        - SRS-FUN-58
+        - SRS-FUN-76
       x-roles:
         - owner
         - co_instructor
@@ -2445,6 +3617,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Heatmap"
               example:
+                completed: false
                 topics:
                   - id: 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
                     title: Нормалізація баз даних
@@ -2452,6 +3625,8 @@ paths:
                 items:
                   - userId: 0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
                     displayName: Олена Коваль
+                    email: o.koval@chnu.edu.ua
+                    lastActivityAt: "2026-11-24T18:21:00Z"
                     cells:
                       - topicId: 0190f3a2-9e3a-7f6c-9d4b-5e7f8a9b0c13
                         mastery: 0.8
@@ -2468,6 +3643,114 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /courses/{courseId}/heatmap-export:
+    get:
+      tags:
+        - Monitoring
+      operationId: exportHeatmap
+      summary: Експорт теплової карти в CSV
+      description: |-
+        Повертає теплову карту курсу файлом CSV (UTF-8 з BOM, роздільник — кома): рядок на студента з псевдонімом, корпоративною поштою, засвоєнням кожної неархівної теми і часом останньої відповіді. Пріоритет Should.
+
+        Ролі: owner, co_instructor.
+      x-srs:
+        - SRS-FUN-74
+        - SRS-FUN-76
+      x-roles:
+        - owner
+        - co_instructor
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "200":
+          description: Файл CSV.
+          headers:
+            Content-Disposition:
+              description: attachment; filename="heatmap.csv".
+              schema:
+                type: string
+                maxLength: 200
+          content:
+            text/csv:
+              schema:
+                type: string
+                maxLength: 10485760
+              example: |-
+                displayName,email,lastActivityAt,Нормалізація баз даних
+                Олена Коваль,o.koval@chnu.edu.ua,2026-11-24T18:21:00Z,0.8
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /courses/{courseId}/live-attempts:
+    get:
+      tags:
+        - Monitoring
+      operationId: listLiveAttempts
+      summary: Знімок активних спроб курсу
+      description: |-
+        Повертає незавершені спроби з питаннями курсу на момент запиту: студент, режим, час початку і завершення ліміту, кількість відповідей і правильних, кількість виходів і час поза тестом. Панель моніторингу викликає операцію під час відкриття, далі оновлюється подіями Socket.io (SRS-FUN-43).
+
+        Ролі: owner, co_instructor.
+      x-srs:
+        - SRS-FUN-71
+        - SRS-FUN-39
+        - SRS-FUN-76
+      x-roles:
+        - owner
+        - co_instructor
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+      responses:
+        "200":
+          description: Активні спроби.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LiveAttemptList"
+              example:
+                items:
+                  - attemptId: 0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24
+                    userId: 0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                    displayName: Олена Коваль
+                    email: o.koval@chnu.edu.ua
+                    mode: mock_test
+                    startedAt: "2026-11-24T11:00:00Z"
+                    deadlineAt: "2026-11-24T11:40:00Z"
+                    answered: 7
+                    correct: 5
+                    exitCount: 1
+                    awayMs: 12000
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -2481,7 +3764,7 @@ paths:
       operationId: confirmMastery
       summary: Підтвердження засвоєння теми
       description: |-
-        Фіксує підтвердження засвоєння теми студентом з confirmed_by і часом; повторний запит не змінює запис. Користувач, що не є студентом курсу, або тема іншого курсу → 404.
+        Фіксує підтвердження засвоєння теми студентом з confirmed_by і часом; повторний запит не змінює запис. Користувач, що не є студентом курсу, або тема іншого курсу → 404; завершений курс → 409 course-completed. Студент бачить підтвердження у власному прогресі (GET /me/topics).
 
         Ролі: owner, co_instructor.
       x-srs:
@@ -2525,6 +3808,50 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    delete:
+      tags:
+        - Monitoring
+      operationId: revokeMastery
+      summary: Відкликання підтвердження засвоєння
+      description: |-
+        Видаляє підтвердження засвоєння теми студентом із записом revoke у журналі дій; відсутнє підтвердження → 404; завершений курс → 409 course-completed.
+
+        Ролі: owner, co_instructor.
+      x-srs:
+        - SRS-FUN-68
+        - SRS-FUN-12
+      x-roles:
+        - owner
+        - co_instructor
+      parameters:
+        - $ref: "#/components/parameters/CourseId"
+        - $ref: "#/components/parameters/UserId"
+        - $ref: "#/components/parameters/TopicId"
+      responses:
+        "204":
+          description: Підтвердження відкликано.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "426":
+          $ref: "#/components/responses/UpgradeRequired"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
@@ -2605,6 +3932,22 @@ components:
       in: path
       required: true
       description: Ідентифікатор питання.
+      schema:
+        type: string
+        format: uuid
+    LectureMaterialId:
+      name: lectureMaterialId
+      in: path
+      required: true
+      description: Ідентифікатор лекційного матеріалу.
+      schema:
+        type: string
+        format: uuid
+    ReportId:
+      name: reportId
+      in: path
+      required: true
+      description: Ідентифікатор повідомлення про помилку в питанні.
       schema:
         type: string
         format: uuid
@@ -2708,7 +4051,7 @@ components:
                 instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
                 requestId: req-7f3a9c2e
     Forbidden:
-      description: "Недостатньо прав: роль у курсі не дозволяє дію, ресурс іншого курсу, пошту не підтверджено або пароль повторної автентифікації невірний."
+      description: "Недостатньо прав: роль у курсі не дозволяє дію, ресурс іншого курсу, пошту не підтверджено, пароль повторної автентифікації невірний або не прийнято поточну версію умов використання."
       content:
         application/problem+json:
           schema:
@@ -2739,6 +4082,15 @@ components:
                 title: Повторна автентифікація не пройдена
                 status: 403
                 detail: Пароль не збігається з поточним; обліковий запис не видалено.
+                instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                requestId: req-7f3a9c2e
+            termsNotAccepted:
+              summary: Умови використання не прийнято
+              value:
+                type: /problems/terms-not-accepted
+                title: Потрібно прийняти умови використання
+                status: 403
+                detail: Поточна версія умов 2026-11 не прийнята; виконайте PUT /me/terms-acceptance.
                 instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
                 requestId: req-7f3a9c2e
     NotFound:
@@ -2817,6 +4169,42 @@ components:
                 title: Запит обробляється
                 status: 409
                 detail: Запит з цим Idempotency-Key ще виконується.
+                instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                requestId: req-7f3a9c2e
+            hasDependencies:
+              summary: Є залежні об'єкти
+              value:
+                type: /problems/has-dependencies
+                title: Об'єкт має залежності
+                status: 409
+                detail: Захід має опублікований пробний тест і спроби; видалення неможливе.
+                instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                requestId: req-7f3a9c2e
+            courseCompleted:
+              summary: Курс завершений
+              value:
+                type: /problems/course-completed
+                title: Курс завершений
+                status: 409
+                detail: Теплова карта завершеного курсу доступна лише для читання.
+                instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                requestId: req-7f3a9c2e
+            ownerCannotLeave:
+              summary: Owner не може вийти
+              value:
+                type: /problems/owner-cannot-leave
+                title: Власник не може вийти з курсу
+                status: 409
+                detail: Спершу передайте власність співвикладачу.
+                instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                requestId: req-7f3a9c2e
+            reportAlreadyOpen:
+              summary: Повідомлення вже відкрите
+              value:
+                type: /problems/report-already-open
+                title: Повідомлення вже надіслано
+                status: 409
+                detail: Ваше попереднє повідомлення про це питання ще розглядається.
                 instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
                 requestId: req-7f3a9c2e
     PayloadTooLarge:
@@ -2936,7 +4324,47 @@ components:
                 type: /problems/plan-empty
                 title: План на день порожній
                 status: 422
-                detail: На сьогодні немає тем для повторення або схвалених питань.
+                detail: На сьогодні план уже виконано; доступна практика за темою.
+                instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                requestId: req-7f3a9c2e
+                reason: all-done
+            questionNotEditable:
+              summary: Питання не можна змінити
+              value:
+                type: /problems/question-not-editable
+                title: Зміна питання недоступна
+                status: 422
+                detail: Для схваленого питання дозволено змінювати лише текстові поля.
+                instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                requestId: req-7f3a9c2e
+            importInvalid:
+              summary: Помилки у файлі імпорту
+              value:
+                type: /problems/import-invalid
+                title: Файл імпорту містить помилки
+                status: 422
+                detail: Жодне питання не імпортовано; виправте рядки і повторіть імпорт.
+                instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                requestId: req-7f3a9c2e
+                errors:
+                  - pointer: /rows/12/correct
+                    detail: Для типу single потрібен рівно один правильний варіант.
+            transferTargetInvalid:
+              summary: Недопустимий новий власник
+              value:
+                type: /problems/transfer-target-invalid
+                title: Передача власності неможлива
+                status: 422
+                detail: Новим власником може бути лише співвикладач курсу.
+                instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                requestId: req-7f3a9c2e
+            termsVersionMismatch:
+              summary: Застаріла версія умов
+              value:
+                type: /problems/terms-version-mismatch
+                title: Версія умов не збігається з поточною
+                status: 422
+                detail: Поточна версія умов використання — 2026-11.
                 instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
                 requestId: req-7f3a9c2e
             insufficientPool:
@@ -2966,8 +4394,24 @@ components:
                 detail: Idempotency-Key уже використано з іншим тілом запиту.
                 instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
                 requestId: req-7f3a9c2e
+    UpgradeRequired:
+      description: Версія мобільного клієнта з заголовка X-App-Version нижча за мінімальну підтримувану (SRS-FUN-81).
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+          examples:
+            upgrade:
+              summary: Потрібне оновлення застосунку
+              value:
+                type: /problems/upgrade-required
+                title: Потрібне оновлення застосунку
+                status: 426
+                detail: Версія 1.0.3 більше не підтримується; мінімальна версія — 1.2.0.
+                instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                requestId: req-7f3a9c2e
     TooManyRequests:
-      description: Перевищено ліміт запитів (SRS-NFR-SEC-08) або добовий ліміт вартості генерації (SRS-NFR-COST-02).
+      description: Перевищено ліміт запитів (SRS-NFR-SEC-08), добовий ліміт вартості генерації або квоту курсу (SRS-NFR-COST-02).
       content:
         application/problem+json:
           schema:
@@ -2988,7 +4432,7 @@ components:
                 type: /problems/budget-exceeded
                 title: Добовий ліміт вартості вичерпано
                 status: 429
-                detail: Нові задачі генерації приймаються після 00:00 UTC.
+                detail: Добовий ліміт або квоту курсу 0,5 USD вичерпано; нові задачі генерації приймаються після 00:00 UTC.
                 instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
                 requestId: req-7f3a9c2e
       headers:
@@ -3083,6 +4527,8 @@ components:
           type: string
           format: uuid
           description: "Член-розширення типу attempt-in-progress: ідентифікатор незавершеної спроби для її продовження."
+        reason:
+          $ref: "#/components/schemas/PlanEmptyReason"
     CourseRole:
       type: string
       enum:
@@ -3110,7 +4556,8 @@ components:
         - draft
         - approved
         - rejected
-      description: ENUM question_status. Життєвий цикл питання.
+        - retired
+      description: ENUM question_status. Життєвий цикл питання; retired — вилучене схвалене питання (SRS-FUN-63).
     QuestionSource:
       type: string
       enum:
@@ -3162,6 +4609,7 @@ components:
         - email
         - password
         - displayName
+        - termsVersion
       properties:
         email:
           type: string
@@ -3179,6 +4627,11 @@ components:
           minLength: 1
           maxLength: 64
           description: Ім'я або псевдонім.
+        termsVersion:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: Версія умов використання і політики обробки персональних даних, з якою погодився користувач; має збігатися з поточною, інакше 422 (SRS-FUN-82).
     EmailRequest:
       type: object
       additionalProperties: false
@@ -3305,6 +4758,9 @@ components:
         - email
         - displayName
         - emailVerified
+        - termsVersion
+        - termsAcceptedAt
+        - currentTermsVersion
         - createdAt
       properties:
         id:
@@ -3320,9 +4776,31 @@ components:
           maxLength: 64
         emailVerified:
           type: boolean
+        termsVersion:
+          type: string
+          maxLength: 16
+          description: Прийнята версія умов використання (SRS-FUN-82).
+        termsAcceptedAt:
+          type: string
+          format: date-time
+        currentTermsVersion:
+          type: string
+          maxLength: 16
+          description: Поточна версія умов; розбіжність з termsVersion вимагає PUT /me/terms-acceptance.
         createdAt:
           type: string
           format: date-time
+    TermsAcceptance:
+      type: object
+      additionalProperties: false
+      required:
+        - termsVersion
+      properties:
+        termsVersion:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: Має збігатися з поточною версією умов, інакше 422.
     Course:
       type: object
       additionalProperties: false
@@ -3330,6 +4808,7 @@ components:
         - id
         - title
         - myRole
+        - completed
         - createdAt
       properties:
         id:
@@ -3341,6 +4820,9 @@ components:
           maxLength: 200
         myRole:
           $ref: "#/components/schemas/CourseRole"
+        completed:
+          type: boolean
+          description: "Курс завершений: має ≥ 1 контрольний захід і дати всіх заходів раніше сьогодні (SRS-FUN-58)."
         createdAt:
           type: string
           format: date-time
@@ -3410,6 +4892,7 @@ components:
       required:
         - userId
         - displayName
+        - email
         - role
         - joinedAt
       properties:
@@ -3419,6 +4902,11 @@ components:
         displayName:
           type: string
           maxLength: 64
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Корпоративна пошта учасника для ідентифікації за псевдонімом; бачать лише owner і co_instructor (SRS-FUN-76).
         role:
           $ref: "#/components/schemas/CourseRole"
         joinedAt:
@@ -3466,6 +4954,7 @@ components:
           minimum: 1
           maximum: 30
           default: 7
+          description: Для ролі co_instructor — не більше 2 (інакше 400), за замовчуванням 2; код co_instructor одноразовий (SRS-FUN-04).
     InviteCode:
       type: object
       additionalProperties: false
@@ -3475,6 +4964,7 @@ components:
         - role
         - expiresAt
         - revokedAt
+        - usedAt
         - createdAt
       properties:
         id:
@@ -3498,6 +4988,11 @@ components:
           type: string
           format: date-time
           nullable: true
+        usedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Час використання одноразового коду co_instructor; для коду student завжди NULL.
         createdAt:
           type: string
           format: date-time
@@ -3577,6 +5072,11 @@ components:
           type: integer
           minimum: 1
           maximum: 500
+        archivedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Час архівації; відсутній або NULL для активної теми (SRS-FUN-64).
     TopicCreate:
       type: object
       additionalProperties: false
@@ -3604,6 +5104,9 @@ components:
           type: integer
           minimum: 1
           maximum: 500
+        archived:
+          type: boolean
+          description: Архівація (true) або її скасування (false) (SRS-FUN-64).
       minProperties: 1
     TopicList:
       type: object
@@ -3623,6 +5126,7 @@ components:
       required:
         - id
         - type
+        - title
         - eventDate
         - topicIds
       properties:
@@ -3631,6 +5135,11 @@ components:
           format: uuid
         type:
           $ref: "#/components/schemas/ControlEventType"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Назва контрольного заходу (SRS-FUN-08).
         eventDate:
           type: string
           format: date
@@ -3647,11 +5156,17 @@ components:
       additionalProperties: false
       required:
         - type
+        - title
         - eventDate
         - topicIds
       properties:
         type:
           $ref: "#/components/schemas/ControlEventType"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Назва контрольного заходу (SRS-FUN-08).
         eventDate:
           type: string
           format: date
@@ -3669,6 +5184,10 @@ components:
       properties:
         type:
           $ref: "#/components/schemas/ControlEventType"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
         eventDate:
           type: string
           format: date
@@ -3893,6 +5412,16 @@ components:
         lectureMaterialId:
           type: string
           format: uuid
+        questionCount:
+          type: integer
+          minimum: 5
+          maximum: 20
+          default: 10
+          description: Кількість питань генерації (SRS-FUN-22).
+        regenerate:
+          type: boolean
+          default: false
+          description: Повторна генерація з generation_no + 1 за тим самим матеріалом (SRS-FUN-22).
     MockQuestionsJobCreate:
       type: object
       additionalProperties: false
@@ -3907,6 +5436,10 @@ components:
         sourceTestId:
           type: string
           format: uuid
+        regenerate:
+          type: boolean
+          default: false
+          description: Повторна генерація з generation_no + 1 за тим самим зразком (SRS-FUN-22).
     GenerationJobCreate:
       oneOf:
         - $ref: "#/components/schemas/LectureTestJobCreate"
@@ -3925,6 +5458,8 @@ components:
         - type
         - status
         - generationNo
+        - questionCount
+        - batchNo
         - attemptsMade
         - error
         - draftsCount
@@ -3946,6 +5481,18 @@ components:
           type: integer
           minimum: 1
           maximum: 32767
+        questionCount:
+          type: integer
+          minimum: 5
+          maximum: 20
+          nullable: true
+          description: Кількість питань для lecture_test; NULL для mock_questions.
+        batchNo:
+          type: integer
+          minimum: 1
+          maximum: 20
+          nullable: true
+          description: Номер партії з 5 питань зразка для mock_questions; NULL для lecture_test (SRS-FUN-31).
         attemptsMade:
           type: integer
           minimum: 0
@@ -3969,6 +5516,75 @@ components:
           type: string
           format: date-time
           nullable: true
+    GenerationJobBatch:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GenerationJob"
+          minItems: 1
+          maxItems: 20
+          description: Одна задача для lecture_test; ⌈N / 5⌉ задач-партій для mock_questions.
+    GenerationJobPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+        - limit
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/GenerationJob"
+          minItems: 0
+          maxItems: 100
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+    GenerationBudget:
+      type: object
+      additionalProperties: false
+      required:
+        - dailyLimitUsd
+        - dailyUsedUsd
+        - courseLimitUsd
+        - courseUsedUsd
+        - resetsAt
+      properties:
+        dailyLimitUsd:
+          type: number
+          minimum: 0
+          multipleOf: 0.0001
+        dailyUsedUsd:
+          type: number
+          minimum: 0
+          multipleOf: 0.0001
+          description: Фактична вартість задач доби і резерв задач у станах queued і processing.
+        courseLimitUsd:
+          type: number
+          minimum: 0
+          multipleOf: 0.0001
+        courseUsedUsd:
+          type: number
+          minimum: 0
+          multipleOf: 0.0001
+        resetsAt:
+          type: string
+          format: date-time
+          description: Наступні 00:00 UTC.
     QuestionOption:
       type: object
       additionalProperties: false
@@ -4019,6 +5635,7 @@ components:
         - version
         - generationJobId
         - rejectReason
+        - replacesQuestionId
         - createdAt
       properties:
         id:
@@ -4059,10 +5676,20 @@ components:
           type: string
           maxLength: 500
           nullable: true
+        replacesQuestionId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Вилучене питання, яке замінює це питання (SRS-FUN-63).
+        duplicateOfId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Схоже питання тієї самої теми з коефіцієнтом Жаккара ≥ 0,8 — попередження, не блокує збереження (SRS-FUN-78).
         createdAt:
           type: string
           format: date-time
-      description: Подання питання для owner і co_instructor; містить ознаку правильності варіантів.
+      description: Подання питання для owner і co_instructor; містить ознаку правильності варіантів. Формулювання і пояснення можуть містити блоки коду Markdown (SRS-FUN-33).
     QuestionPage:
       type: object
       additionalProperties: false
@@ -4118,7 +5745,7 @@ components:
           minItems: 2
           maxItems: 8
       minProperties: 2
-      description: Редагування чернетки; single — рівно один правильний варіант, multi — щонайменше один.
+      description: Редагування чернетки або текстових полів схваленого питання; single — рівно один правильний варіант, multi — щонайменше один.
     QuestionApproval:
       type: object
       additionalProperties: false
@@ -4151,6 +5778,7 @@ components:
         - courseId
         - topicId
         - topicTitle
+        - list
         - priority
         - overdueDays
         - daysToEvent
@@ -4167,10 +5795,17 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+        list:
+          type: string
+          enum:
+            - active
+            - maintenance
+          description: Список кандидатів — активний курс або підтримка завершеного курсу (SRS-FUN-58).
         priority:
           type: number
           minimum: 0
-          description: P := d_overdue + 10 / max(1, d_event).
+          maximum: 20
+          description: P := min(d_overdue, 10) + 10 / max(1, d_event).
         overdueDays:
           type: integer
           minimum: 0
@@ -4180,22 +5815,35 @@ components:
           nullable: true
         questionCount:
           type: integer
-          minimum: 2
+          minimum: 1
           maximum: 8
+          description: Квота 3…8; менше 3 — якщо в теми менше доступних питань.
         nextReview:
           type: string
           format: date
+          nullable: true
+          description: NULL для нової теми без ReviewState.
     DailyPlan:
       type: object
       additionalProperties: false
       required:
         - date
+        - state
         - totalQuestions
         - topics
       properties:
         date:
           type: string
           format: date
+        state:
+          type: string
+          enum:
+            - ready
+            - completed
+            - empty
+          description: Стан плану (SRS-FUN-21).
+        reason:
+          $ref: "#/components/schemas/PlanEmptyReason"
         totalQuestions:
           type: integer
           minimum: 0
@@ -4205,7 +5853,14 @@ components:
           items:
             $ref: "#/components/schemas/DailyPlanTopic"
           minItems: 0
-          maxItems: 15
+          maxItems: 8
+    PlanEmptyReason:
+      type: string
+      enum:
+        - no-courses
+        - no-questions
+        - all-done
+      description: Причина порожнього плану на день (SRS-FUN-21); присутня лише для стану empty і в помилці plan-empty.
     DailyPlanAttemptCreate:
       type: object
       additionalProperties: false
@@ -4392,6 +6047,7 @@ components:
         - correct
         - total
         - quality
+        - scheduleUpdated
         - ef
         - intervalDays
         - repetitions
@@ -4412,21 +6068,30 @@ components:
           type: integer
           minimum: 0
           maximum: 5
-          description: Оцінка q за табл. А.1 (SRS-FUN-17).
+          description: Оцінка q за табл. А.1 і таблицею малих n (SRS-FUN-17).
+        scheduleUpdated:
+          type: boolean
+          description: Чи оновлено ReviewState теми цією спробою (SRS-FUN-19).
         ef:
           type: number
           minimum: 1.3
-          maximum: 9.99
+          maximum: 99.99
           multipleOf: 0.01
+          nullable: true
+          description: Поточний EF; NULL, якщо ReviewState теми ще не існує.
         intervalDays:
           type: integer
           minimum: 0
+          maximum: 365
+          nullable: true
         repetitions:
           type: integer
           minimum: 0
+          nullable: true
         nextReview:
           type: string
           format: date
+          nullable: true
     AttemptResult:
       type: object
       additionalProperties: false
@@ -4449,6 +6114,45 @@ components:
             $ref: "#/components/schemas/TopicResult"
           minItems: 1
           maxItems: 100
+        review:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttemptQuestionReview"
+          minItems: 1
+          maxItems: 100
+          description: Розбір питань; присутній лише для daily_plan і practice (SRS-FUN-62).
+    AttemptQuestionReview:
+      type: object
+      additionalProperties: false
+      required:
+        - questionId
+        - selectedOptionIds
+        - correctOptionIds
+        - explanation
+      properties:
+        questionId:
+          type: string
+          format: uuid
+        selectedOptionIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          minItems: 0
+          maxItems: 8
+          uniqueItems: true
+        correctOptionIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+        explanation:
+          type: string
+          maxLength: 2000
+          nullable: true
     Attempt:
       type: object
       additionalProperties: false
@@ -4530,8 +6234,7 @@ components:
     AttemptEventBatch:
       type: object
       additionalProperties: false
-      required:
-        - events
+      minProperties: 1
       properties:
         events:
           type: array
@@ -4539,6 +6242,25 @@ components:
             $ref: "#/components/schemas/AttemptEvent"
           minItems: 1
           maxItems: 100
+          description: Окремі події; лише для спроб mock_test.
+        totals:
+          $ref: "#/components/schemas/AttemptEventTotals"
+    AttemptEventTotals:
+      type: object
+      additionalProperties: false
+      required:
+        - exitCount
+        - awayMs
+      properties:
+        exitCount:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        awayMs:
+          type: integer
+          minimum: 0
+          maximum: 86400000
+      description: Накопичувальні значення від початку спроби для daily_plan і practice (SRS-FUN-39).
     AttemptEventBatchResult:
       type: object
       additionalProperties: false
@@ -4570,6 +6292,7 @@ components:
         - id
         - controlEventId
         - controlEventType
+        - controlEventTitle
         - eventDate
         - timeLimitMinutes
         - questionCount
@@ -4583,6 +6306,10 @@ components:
           format: uuid
         controlEventType:
           $ref: "#/components/schemas/ControlEventType"
+        controlEventTitle:
+          type: string
+          minLength: 1
+          maxLength: 200
         eventDate:
           type: string
           format: date
@@ -4650,6 +6377,8 @@ components:
       required:
         - userId
         - displayName
+        - email
+        - lastActivityAt
         - cells
       properties:
         userId:
@@ -4658,6 +6387,15 @@ components:
         displayName:
           type: string
           maxLength: 64
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        lastActivityAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Час останньої відповіді студента в курсі (SRS-FUN-46).
         cells:
           type: array
           items:
@@ -4668,12 +6406,16 @@ components:
       type: object
       additionalProperties: false
       required:
+        - completed
         - topics
         - items
         - page
         - limit
         - total
       properties:
+        completed:
+          type: boolean
+          description: Курс завершений — карта лише для читання (SRS-FUN-58).
         topics:
           type: array
           items:
@@ -4696,7 +6438,7 @@ components:
         total:
           type: integer
           minimum: 0
-      description: Засвоєння «студент × тема» як частка правильних відповідей (SRS-FUN-46); рядки — студенти з пагінацією.
+      description: Засвоєння «студент × тема» як частка правильних серед останніх 10 відповідей (SRS-FUN-46); рядки — студенти з пагінацією.
     MasteryConfirmation:
       type: object
       additionalProperties: false
@@ -4718,3 +6460,535 @@ components:
         confirmedAt:
           type: string
           format: date-time
+    OwnershipTransfer:
+      type: object
+      additionalProperties: false
+      required:
+        - newOwnerId
+        - password
+      properties:
+        newOwnerId:
+          type: string
+          format: uuid
+          description: Учасник курсу з роллю co_instructor.
+        password:
+          type: string
+          format: password
+          minLength: 1
+          maxLength: 128
+          writeOnly: true
+          description: Поточний пароль owner для повторної автентифікації.
+    CourseCopy:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+    MyTopic:
+      type: object
+      additionalProperties: false
+      required:
+        - courseId
+        - courseTitle
+        - courseCompleted
+        - topicId
+        - topicTitle
+        - position
+        - mastery
+        - answered
+        - nextReview
+        - confirmedAt
+      properties:
+        courseId:
+          type: string
+          format: uuid
+        courseTitle:
+          type: string
+          minLength: 1
+          maxLength: 200
+        courseCompleted:
+          type: boolean
+          description: Курс завершений — тема належить стовбуру дерева знань (SRS-FUN-58, SRS-FUN-61).
+        topicId:
+          type: string
+          format: uuid
+        topicTitle:
+          type: string
+          minLength: 1
+          maxLength: 200
+        position:
+          type: integer
+          minimum: 1
+          maximum: 500
+        mastery:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+          description: Частка правильних серед останніх 10 відповідей; NULL без відповідей (SRS-FUN-46).
+        answered:
+          type: integer
+          minimum: 0
+        nextReview:
+          type: string
+          format: date
+          nullable: true
+        confirmedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Час підтвердження засвоєння викладачем; NULL — не підтверджено (SRS-FUN-68).
+    MyTopicList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MyTopic"
+          minItems: 0
+          maxItems: 5000
+    MyAttempt:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - mode
+        - status
+        - courseId
+        - controlEventId
+        - startedAt
+        - finishedAt
+        - totalQuestions
+        - correctCount
+      properties:
+        id:
+          type: string
+          format: uuid
+        mode:
+          $ref: "#/components/schemas/AttemptMode"
+        status:
+          $ref: "#/components/schemas/AttemptStatus"
+        courseId:
+          type: string
+          format: uuid
+          nullable: true
+        controlEventId:
+          type: string
+          format: uuid
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        totalQuestions:
+          type: integer
+          minimum: 1
+          maximum: 100
+        correctCount:
+          type: integer
+          minimum: 0
+          maximum: 100
+    MyAttemptPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+        - limit
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MyAttempt"
+          minItems: 0
+          maxItems: 100
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+    QuestionCreate:
+      type: object
+      additionalProperties: false
+      required:
+        - topicId
+        - type
+        - stem
+        - options
+      properties:
+        topicId:
+          type: string
+          format: uuid
+        type:
+          $ref: "#/components/schemas/QuestionType"
+        stem:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        explanation:
+          type: string
+          maxLength: 2000
+          nullable: true
+        options:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuestionOptionInput"
+          minItems: 2
+          maxItems: 8
+        replacesQuestionId:
+          type: string
+          format: uuid
+          description: Вилучене питання курсу, яке замінює нове (SRS-FUN-63).
+      description: Ручне питання (SRS-FUN-56); single — рівно один правильний варіант, multi — щонайменше один.
+    QuestionImportUpload:
+      type: object
+      additionalProperties: false
+      required:
+        - file
+      properties:
+        file:
+          type: string
+          format: binary
+          description: Файл CSV (UTF-8, RFC 4180) або JSON ≤ 1 МБ, ≤ 500 питань.
+    QuestionImportResult:
+      type: object
+      additionalProperties: false
+      required:
+        - created
+        - duplicateWarnings
+      properties:
+        created:
+          type: integer
+          minimum: 1
+          maximum: 500
+        duplicateWarnings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - row
+              - duplicateOfId
+            properties:
+              row:
+                type: integer
+                minimum: 1
+                description: Номер рядка CSV або індекс питання JSON.
+              duplicateOfId:
+                type: string
+                format: uuid
+          minItems: 0
+          maxItems: 500
+    QuestionBulkApproval:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - questionId
+              - version
+            properties:
+              questionId:
+                type: string
+                format: uuid
+              version:
+                type: integer
+                minimum: 1
+          minItems: 1
+          maxItems: 100
+    QuestionBulkApprovalResult:
+      type: object
+      additionalProperties: false
+      required:
+        - approved
+      properties:
+        approved:
+          type: integer
+          minimum: 1
+          maximum: 100
+    QuestionRetirement:
+      type: object
+      additionalProperties: false
+      required:
+        - version
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: Версія для оптимістичного блокування; розбіжність → 409.
+        voidAnswers:
+          type: boolean
+          default: false
+          description: Позначити наявні відповіді voided — питання було помилковим (SRS-FUN-63).
+    QuestionReportReason:
+      type: string
+      enum:
+        - wrong_answer
+        - ambiguous
+        - other
+      description: ENUM question_report_reason. Категорія повідомлення про помилку.
+    QuestionReportStatus:
+      type: string
+      enum:
+        - open
+        - resolved
+        - rejected
+      description: ENUM question_report_status. Стан повідомлення про помилку.
+    QuestionReportCreate:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          $ref: "#/components/schemas/QuestionReportReason"
+        comment:
+          type: string
+          minLength: 1
+          maxLength: 500
+    QuestionReport:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - questionId
+        - userId
+        - displayName
+        - reason
+        - comment
+        - status
+        - createdAt
+        - resolvedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        questionId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+          maxLength: 64
+        reason:
+          $ref: "#/components/schemas/QuestionReportReason"
+        comment:
+          type: string
+          maxLength: 500
+          nullable: true
+        status:
+          $ref: "#/components/schemas/QuestionReportStatus"
+        createdAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+    QuestionReportPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+        - limit
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/QuestionReport"
+          minItems: 0
+          maxItems: 100
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+    QuestionReportResolution:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - resolved
+            - rejected
+    MockTestResult:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - displayName
+        - email
+        - attempts
+        - bestScore
+        - lastScore
+        - lastExitCount
+        - topics
+      properties:
+        userId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+          maxLength: 64
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        attempts:
+          type: integer
+          minimum: 0
+        bestScore:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+          description: Максимальна частка правильних відповідей серед завершених спроб.
+        lastScore:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+        lastExitCount:
+          type: integer
+          minimum: 0
+          nullable: true
+        topics:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - topicId
+              - score
+            properties:
+              topicId:
+                type: string
+                format: uuid
+              score:
+                type: number
+                minimum: 0
+                maximum: 1
+          minItems: 0
+          maxItems: 100
+    MockTestResultPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - page
+        - limit
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MockTestResult"
+          minItems: 0
+          maxItems: 100
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        total:
+          type: integer
+          minimum: 0
+    LiveAttempt:
+      type: object
+      additionalProperties: false
+      required:
+        - attemptId
+        - userId
+        - displayName
+        - email
+        - mode
+        - startedAt
+        - deadlineAt
+        - answered
+        - correct
+        - exitCount
+        - awayMs
+      properties:
+        attemptId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+          maxLength: 64
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        mode:
+          $ref: "#/components/schemas/AttemptMode"
+        startedAt:
+          type: string
+          format: date-time
+        deadlineAt:
+          type: string
+          format: date-time
+        answered:
+          type: integer
+          minimum: 0
+          maximum: 100
+        correct:
+          type: integer
+          minimum: 0
+          maximum: 100
+        exitCount:
+          type: integer
+          minimum: 0
+        awayMs:
+          type: integer
+          minimum: 0
+    LiveAttemptList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LiveAttempt"
+          minItems: 0
+          maxItems: 500
