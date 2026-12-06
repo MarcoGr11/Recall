@@ -56,7 +56,7 @@
 | Вимога | Механізм | Оцінка і вузьке місце |
 | --- | --- | --- |
 | [SRS-NFR-PERF-01](./srs.md#srs-nfr-perf-01): читання, p95 ≤ 300 мс при 50 RPS | Один процес, виклики між модулями без мережі; перевірка ролі одним запитом за первинним ключем course_members; індекси підрозділу 2.7.2 | Reverse Proxy ≤ 5 мс, JWT ≤ 1 мс, перевірка ролі ≤ 5 мс, до 5 запитів SQL ≤ 60 мс, серіалізація ≤ 10 мс: ≈ 80 мс; запас ≈ 220 мс на конкуренцію за процесор хоста. Вузьке місце — процесор під час піку входів (Argon2id) і генерації |
-| [SRS-NFR-PERF-02](./srs.md#srs-nfr-perf-02): запис відповіді і завершення спроби, p95 ≤ 500 мс | Одна транзакція PostgreSQL: блокування спроби, перерахунок ≤ 15 тем, UPSERT ReviewState, COMMIT; подія — після COMMIT | ≈ 100 мс: до 15 операторів UPSERT ≈ 30 мс, COMMIT з fsync ≈ 10 мс. Вузьке місце — конкуренція блокувань рядків review_states при одночасному завершенні спроб одного студента (виключено 409 для другої спроби того самого режиму) |
+| [SRS-NFR-PERF-02](./srs.md#srs-nfr-perf-02): запис відповіді і завершення спроби, p95 ≤ 500 мс | Одна транзакція PostgreSQL: блокування спроби, перерахунок тем спроби (≤ 8 тем плану), UPSERT ReviewState, COMMIT; подія — після COMMIT | ≈ 100 мс: до 15 операторів UPSERT ≈ 30 мс, COMMIT з fsync ≈ 10 мс. Вузьке місце — конкуренція блокувань рядків review_states при одночасному завершенні спроб одного студента (виключено 409 для другої спроби того самого режиму) |
 | [SRS-NFR-RT-01](./srs.md#srs-nfr-rt-01): подія прогресу p95 ≤ 1 с | Observer у межах процесу: ProgressPublisher → ProgressGateway → кімната `course:{courseId}`, без брокера | Затримка визначається мережею клієнта; серверна частина ≤ 10 мс |
 | [SRS-NFR-ASYNC-01](./srs.md#srs-nfr-async-01): 202, p95 ≤ 200 мс | ADR-001: запис GenerationJob, постановка в чергу BullMQ [14], виклик Claude API — у Generation Worker | BudgetGuard (сума за індексом `generation_jobs_created_idx`), INSERT і постановка в Redis ≈ 20 мс. Залежність від Redis: за його недоступності — 503 з Retry-After |
 | [SRS-NFR-REL-01](./srs.md#srs-nfr-rel-01): атомарність завершення спроби | Спільна схема PostgreSQL, Unit of Work (підрозділ 2.1.2) | — |
@@ -528,7 +528,7 @@ flowchart LR
         scorer["<b>QualityScorer</b><br/>[pure] q за часткою правильних"]
         sm2["<b>SM2Scheduler</b><br/>[pure] EF, інтервал на спробу"]
         prio["<b>DailyPlanPrioritizer</b><br/>кандидати, питання approved"]
-        alloc["<b>PlanAllocator</b><br/>[pure] P, квоти 2…8, ліміт 30"]
+        alloc["<b>PlanAllocator</b><br/>[pure] P, квоти 3…8, ліміт 30"]
         mockS["<b>MockTestService</b><br/>структура, пул, вибір питань"]
         genS["<b>GenerationJobService</b>"]
         budget["<b>BudgetGuard</b><br/>добовий ліміт"]
@@ -931,7 +931,7 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 | API-REQ-14 | POST | `/courses` | body: `title`: string(1…200), `topics?`: {`title`: string(1…200)}[] (0…100) | Створення курсу з темами | автентифікований | CourseController |
 | API-REQ-15 | GET | `/courses/{courseId}` | — | Картка курсу | owner, co_instructor, student | CourseController |
 | API-REQ-16 | PATCH | `/courses/{courseId}` | body: `title`: string(1…200) | Зміна назви курсу | owner | CourseController |
-| API-REQ-17 | DELETE | `/courses/{courseId}` | — | Видалення курсу | owner | CourseController |
+| API-REQ-17 | DELETE | `/courses/{courseId}` | — | Видалення курсу; незавершені спроби → expired ([SRS-FUN-66](./srs.md#srs-fun-66)) | owner | CourseController |
 | API-REQ-18 | GET | `/courses/{courseId}/members` | query `page`: integer(1…100, за замовч. 1); query `limit`: integer(1…100, за замовч. 20) | Учасники курсу | owner, co_instructor | CourseController |
 | API-REQ-19 | DELETE | `/courses/{courseId}/members/{userId}` | — | Виключення учасника | owner | CourseController |
 | API-REQ-20 | GET | `/courses/{courseId}/invite-codes` | query `page`: integer(1…100, за замовч. 1); query `limit`: integer(1…100, за замовч. 20) | Коди запрошення курсу | owner | CourseController |
@@ -1056,7 +1056,7 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 
 | Крок | Дія актора | Реакція та відповідь системи |
 | --- | --- | --- |
-| 1 | Відкриває план на день | `GET /me/daily-plan`: JwtAuthMiddleware перевіряє access-токен; DailyPlanPrioritizer читає `review_states`, `control_events`, схвалені `questions` і питання попередньої спроби; PlanAllocator обчислює P, відбирає ≤ 15 тем і розподіляє ≤ 30 питань по 2…8 на тему (підрозділ 2.8.2) на дату Europe/Kyiv. Запису в БД немає; 200 — попередній перегляд тем і кількості питань |
+| 1 | Відкриває план на день | `GET /me/daily-plan`: JwtAuthMiddleware перевіряє access-токен; DailyPlanPrioritizer читає `review_states`, `control_events`, схвалені `questions` і питання попередньої спроби; PlanAllocator обчислює P, відбирає ≤ 8 тем і розподіляє ≤ 30 питань по 3…8 на тему (підрозділ 2.8.2) на дату Europe/Kyiv. Запису в БД немає; 200 — попередній перегляд тем і кількості питань |
 | 2 | Ознайомлюється з попередженням про фіксацію виходів із застосунку і знімків екрана ([SRS-FUN-18](./srs.md#srs-fun-18)) і починає спробу | `POST /attempts {mode: daily_plan}`, одна транзакція: прострочену незавершену спробу режиму завершено алгоритмом 2.8.1 зі статусом expired; план сформовано повторно; INSERT `attempts` (`in_progress`, `deadline_at := started_at + min(2 хв × n, 60 хв)`); INSERT `attempt_questions` з випадковим порядком питань і варіантів ([SRS-FUN-13](./srs.md#srs-fun-13)); COMMIT. 201 з Location, питаннями без ознаки правильної відповіді ([SRS-FUN-14](./srs.md#srs-fun-14)) і `deadlineAt`; клієнт веде зворотний відлік від `deadlineAt` з поправкою на заголовок Date |
 | 3 | Обирає варіант відповіді на питання (крок повторюється для кожного питання) | `POST /attempts/{attemptId}/answers`: перевірка власника спроби (чужа → 404, [SRS-FUN-54](./srs.md#srs-fun-54)), статусу і `deadline_at`, належності варіантів питанню; UPSERT `answers` за (attempt_id, question_id) із заміною `answer_options` і обчисленням `is_correct` на сервері ([SRS-FUN-16](./srs.md#srs-fun-16)); COMMIT; після COMMIT — подія прогресу (studentId, topicId, attemptId, correct, q, timestamp) у кімнату `course:{courseId}` курсу питання ([SRS-FUN-43](./srs.md#srs-fun-43)), доставка best-effort; 200 |
 | 4 | Завершує спробу | `POST /attempts/{attemptId}/completion`, транзакція алгоритму 2.8.1: `SELECT … FOR UPDATE` спроби (завершена → збережений результат без перерахунку); для кожної теми q за табл. А.1 [srs.md](./srs.md) (питання без відповіді — неправильні, [SRS-FUN-17](./srs.md#srs-fun-17)), `SELECT … FOR UPDATE` і UPSERT `review_states` за SM-2 (EF ≥ 1,30; при q < 3 EF не змінюється); `status := 'finished'` (`'expired'`, якщо `now > deadline_at`); COMMIT. 200 — результат за темами: `quality`, `ef`, `intervalDays`, `nextReview` |
@@ -1531,7 +1531,7 @@ erDiagram
 | refresh_tokens | replaced_by | uuid | FK → refresh_tokens, NULL | Наступний токен після ротації |
 | courses | title | varchar(200) | NOT NULL | Назва дисципліни ([SRS-FUN-07](./srs.md#srs-fun-07)) |
 | courses | created_by | uuid | FK → users | Автор курсу (отримує роль owner) |
-| courses | deleted_at | timestamptz | NULL | Видалення курсу owner ([SRS-FUN-06](./srs.md#srs-fun-06)) |
+| courses | deleted_at | timestamptz | NULL | Видалення курсу owner ([SRS-FUN-06](./srs.md#srs-fun-06), [SRS-FUN-66](./srs.md#srs-fun-66)) |
 | course_members | course_id, user_id | uuid | PK; FK → courses, users | Членство |
 | course_members | role | course_role | NOT NULL; частковий UNIQUE (course_id) WHERE role = 'owner' | Роль у курсі, рівно один owner ([SRS-FUN-03](./srs.md#srs-fun-03)) |
 | invite_codes | code | char(8) | NOT NULL, UNIQUE, CHECK (code ~ '^[A-HJ-NP-Z2-9]{8}$') | Код без символів, що плутаються (I, O, 0, 1) |
@@ -1864,7 +1864,7 @@ flowchart TD
 | --- | --- | --- |
 | ENUM-типи ERD ↔ enum OpenAPI | 10 з 10 типів, опублікованих в API, збігаються за складом і порядком значень; `audit_action`, `audit_entity` — внутрішні | Не потрібне |
 | Типи полів API ↔ колонки ERD (16 схем відповідей) | UUID ↔ `uuid`, `date-time` ↔ `timestamptz`, `date` ↔ `date`, `integer` ↔ `integer`/`smallint`, `number` ↔ `numeric`; `fileName` (≤ 255) зберігався в `original_name` без довжини | I-01: `original_name varchar(255) NOT NULL` у `lecture_materials` і `source_tests` |
-| Межі значень API ↔ CHECK і SRS (21 перевірка) | Збіг: q 0…5, EF ≥ 1,30, `limit` ≤ 100, PDF ≤ 10 485 760 байт, ≤ 60 сторінок, ≤ 40 000 токенів, пароль 10…128, пошта ≤ 254, план ≤ 30 питань, 2…8 на тему, ≤ 15 тем | Не потрібне |
+| Межі значень API ↔ CHECK і SRS (21 перевірка) | Збіг: q 0…5, EF ≥ 1,30, `limit` ≤ 100, PDF ≤ 10 485 760 байт, ≤ 60 сторінок, ≤ 40 000 токенів, пароль 10…128, пошта ≤ 254, план ≤ 30 питань, 3…8 на тему, ≤ 8 тем (з них ≤ 2 теми підтримки), ≤ 3 нові теми, `interval_days` ≤ 365, EF NUMERIC(4,2) | Не потрібне |
 | Атрибути алгоритмів ↔ ERD | `R.interval` замість `interval_days`; `is_correct` читався з `attempt_questions` | I-04: `R.interval_days`; I-05: `LEFT JOIN answers`, `Coalesce(is_correct, FALSE)` |
 | Джерела даних алгоритму генерації | Текст PDF не зберігається в БД; множину питань зразка `SrcQ` не визначено (блокер) | I-06: `ExtractText(File(storage_key))`; I-07: `sourceQuestions[]` і `variants[]` у JSON-схемі `mock_questions`, без збереження в БД ([SRS-FUN-32](./srs.md#srs-fun-32)) |
 | Життєвий цикл спроби | Ліміт часу для `daily_plan` і `practice` не визначено; механізму завершення прострочених спроб немає (блокери) | I-02: 2 хв на питання, ≤ 60 хв ([SRS-FUN-15](./srs.md#srs-fun-15)); I-03: задача `maintenance` щохвилини (підрозділ 2.3.2), 409 `attempt-in-progress` |
@@ -1872,12 +1872,15 @@ flowchart TD
 | Адресація подій Socket.io | Спроба `daily_plan` не має курсу, кімнату події прогресу не визначено | I-09: кімната курсу питання ([SRS-FUN-43](./srs.md#srs-fun-43)) |
 | Облік добового бюджету | BudgetGuard агрегує вартість за `created_at` задачі; похибка на межі доби ≤ 0,024 USD | I-10 відхилено: похибка обмежена вартістю однієї задачі, індекс `generation_jobs (created_at)` уже передбачено |
 | Терміни ролей | «co-instructor» у прозі SRS, `co_instructor` в ENUM | I-11: відповідність у таблиці акторів SRS |
-| Трасування SRS-FUN | 55 вимог: 40 мають операцію REST (`x-srs`), SRS-FUN-23 — Won't (MVP); 14 реалізуються мобільним клієнтом (SRS-FUN-18, 40, 42, 45), Socket.io (SRS-FUN-30, 44), Generation Worker (SRS-FUN-24…27, 31, 32), схемою даних (SRS-FUN-33) і задачею `maintenance` (SRS-FUN-49) | Не потрібне |
-| Валідність контракту | `redocly lint` (recommended): 0 помилок, 0 попереджень | Не потрібне |
+| Трасування SRS-FUN | 82 вимоги (оновлено 25.11.2026): 66 мають операцію REST (`x-srs`), SRS-FUN-23 — Won't (MVP); 15 реалізуються мобільним клієнтом (SRS-FUN-18, 40, 42, 45, 79), Socket.io (SRS-FUN-30, 44), Generation Worker (SRS-FUN-24…27, 32), схемою даних (SRS-FUN-33), задачею `maintenance` (SRS-FUN-49) і AppVersionMiddleware для всіх операцій (SRS-FUN-81) | `DELETE /courses/{courseId}` не трасувався до SRS-FUN-66 — додано `x-srs` і опис наслідків видалення |
+| Ручні питання (знайдено після аудиту, 25.11.2026) | ENUM `question_source` містив значення `manual`, але жодна операція API не створювала таких питань: звірка I-01…I-11 порівнювала склад значень ENUM, а не наявність операції для кожного значення | Рішення автора R1: `POST /courses/{courseId}/questions` ([SRS-FUN-56](./srs.md#srs-fun-56)), імпорт CSV/JSON — Should ([SRS-FUN-57](./srs.md#srs-fun-57)) |
+| Назва контрольного заходу (знайдено після аудиту, GAP-58) | `control_events.title` є в ERD, але відсутнє в схемах API: порівнювалися типи полів, а не їх склад | `title` у `ControlEvent`, `ControlEventCreate`, `ControlEventUpdate` |
+| Повторна звірка 25.11.2026: поля ERD ↔ API | 20 пар нових і змінених полів (`terms_version`, `used_at`, `archived_at`, `replaces_question_id`, `title`, `question_count`, `batch_no`, `exit_count`, `away_ms`, `ef`, `interval_days`, `reviewed_on`, `voided`, `question_reports` та ін.), 12 ENUM-типів API, межі плану і SM-2 | Не потрібне |
+| Валідність контракту | `redocly lint` (recommended): 0 помилок, 0 попереджень (69 операцій на 58 шляхах) | Не потрібне |
 | Діаграми Mermaid | 8 діаграм підрозділів 2.2, 2.3, 2.7, 2.8 компілюються mermaid-cli | Не потрібне |
 | Відносні посилання документації | 0 недійсних посилань і якорів `srs-fun-NN` | Не потрібне |
 
-Повторна звірка після виправлень: 107 перевірок без розбіжностей, 0 розбіжностей. Блокерів (I-02, I-03, I-07) не залишилося: специфікації схеми даних, контракту API і алгоритмів узгоджені й достатні для реалізації в Розділі 3. Залишкові ризики, прийняті рішеннями: Redis як єдина точка відмови черги і доставка задач at-least-once (ADR-001, підрозділ 2.1.1; дублікати чернеток виключає обмеження UNIQUE (generation_job_id, position)), а також похибка обліку бюджету на межі доби (I-10).
+Повторна звірка після виправлень: 107 перевірок без розбіжностей, 0 розбіжностей. Після рішень автора 25.11.2026 звірку повторено скриптом для нових полів, ENUM-типів і трасування (35 перевірок): 0 розбіжностей після виправлення трасування SRS-FUN-66; дві знахідки, пропущені першим аудитом (ручні питання і назва заходу), наведено в табл. 2.33 окремими рядками. Блокерів (I-02, I-03, I-07) не залишилося: специфікації схеми даних, контракту API і алгоритмів узгоджені й достатні для реалізації в Розділі 3. Залишкові ризики, прийняті рішеннями: Redis як єдина точка відмови черги і доставка задач at-least-once (ADR-001, підрозділ 2.1.1; дублікати чернеток виключає обмеження UNIQUE (generation_job_id, position)), а також похибка обліку бюджету на межі доби (I-10).
 
 ## Висновки до розділу 2
 

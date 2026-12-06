@@ -920,12 +920,13 @@ paths:
       operationId: deleteCourse
       summary: Видалення курсу
       description: |-
-        Позначає курс видаленим (deleted_at). Запит co_instructor → 403.
+        Позначає курс видаленим (deleted_at); у тій самій транзакції незавершені спроби з питаннями курсу завершуються зі статусом expired без оновлення ReviewState, коди запрошення відкликаються, з'єднання кімнати курсу розриваються. Запит co_instructor → 403.
 
         Ролі: owner.
       x-srs:
         - SRS-FUN-06
         - SRS-FUN-12
+        - SRS-FUN-66
       x-roles:
         - owner
       parameters:
