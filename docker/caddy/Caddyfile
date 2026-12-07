@@ -1,0 +1,32 @@
+# Reverse Proxy (§2.2.2, 14-DevOps): єдина точка входу, порт 443, TLS 1.2+ (ACME TLS-ALPN-01).
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$RECALL_DOMAIN} {
+	tls {
+		protocols tls1.2
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	request_body {
+		max_size 11MB
+	}
+	encode gzip
+	# /health лише для healthcheck у внутрішній мережі.
+	respond /health 404
+	reverse_proxy api:3000
+	# Журнал доступу без query-рядка; заголовки Authorization і Cookie Caddy не журналює.
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp \?.*$ ""
+			}
+		}
+	}
+}

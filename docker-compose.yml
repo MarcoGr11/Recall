@@ -1,55 +1,143 @@
+# Середовище розробки (§2.2.2, 14-DevOps): docker compose up
+# Порти опубліковано лише на 127.0.0.1. PostgreSQL — trust-автентифікація, ролі без паролів;
+# Redis без пароля. Production-конфігурація — docker-compose.prod.yml.
+name: recall
+
+x-backend: &backend
+  build:
+    context: .
+    dockerfile: src/backend/Dockerfile
+  image: recall-backend:dev
+  environment: &backend-env
+    NODE_ENV: development
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    REDIS_URL: redis://redis:6379
+    ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:?set ALLOWED_EMAIL_DOMAINS in .env}
+    FILE_STORAGE_DIR: /data/files
+    MAIL_TRANSPORT: smtp
+    SMTP_HOST: mailpit
+    SMTP_PORT: 1025
+    SMTP_FROM: ${SMTP_FROM:-Recall <no-reply@recall.local>}
+    # Самопідписаний сертифікат Mailpit; у production заборонено (loadEnv).
+    SMTP_TLS_INSECURE: 'true'
+    BUDGET_DAILY_USD: ${BUDGET_DAILY_USD:-2}
+    BUDGET_COURSE_DAILY_USD: ${BUDGET_COURSE_DAILY_USD:-0.5}
+  volumes:
+    - files:/data/files
+
 services:
-  backend:
-    build: ./src/backend
-    ports:
-      - '3000:3000'
+  postgres:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     environment:
-      NODE_ENV: production
-      PORT: 3000
-      DATABASE_URL: postgres://${POSTGRES_USER:-recall}:${POSTGRES_PASSWORD:-recall}@postgres:5432/${POSTGRES_DB:-recall}
-      REDIS_URL: redis://redis:6379
-      JWT_SECRET: ${JWT_SECRET:-dev-only-change-me}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      POSTGRES_DB: recall
+      POSTGRES_USER: postgres
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      # 5433 на хості — щоб не конфліктувати з локально встановленим PostgreSQL.
+      - 127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres -d recall]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: [redis-server, --appendonly, 'yes', --maxmemory-policy, noeviction]
+    ports:
+      - 127.0.0.1:6379:6379
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    environment:
+      # Самопідписаний сертифікат для STARTTLS (SmtpMailSender з requireTLS).
+      MP_SMTP_TLS_CERT: sans:mailpit,localhost
+      MP_SMTP_TLS_KEY: sans:mailpit,localhost
+      MP_SMTP_REQUIRE_STARTTLS: 'true'
+    ports:
+      - 127.0.0.1:8025:8025
+    healthcheck:
+      test: [CMD, /mailpit, readyz]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Одноразовий сервіс: міграції (роль recall_migrator) і демонстраційні дані (повторно — без змін).
+  migrate:
+    <<: *backend
+    command: [sh, -c, 'node src/composition/migrate.js && node src/composition/seed.js']
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgres://recall_migrator@postgres:5432/recall
+      ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:?set ALLOWED_EMAIL_DOMAINS in .env}
+      SEED_PASSWORD: ${SEED_PASSWORD:-}
+    volumes: []
+    healthcheck:
+      disable: true
     depends_on:
       postgres:
         condition: service_healthy
+
+  api:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      DATABASE_URL: postgres://recall_app@postgres:5432/recall
+      PORT: 3000
+      # Порожній — константа розробки з env.js (у production loadEnv її відхиляє).
+      JWT_SECRET: ${JWT_SECRET:-}
+      MIN_APP_VERSION: ${MIN_APP_VERSION:-0.0.0}
+      UV_THREADPOOL_SIZE: 4
+    ports:
+      - 127.0.0.1:3000:3000
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
-    networks: [recall]
+      mailpit:
+        condition: service_healthy
 
-  postgres:
-    image: postgres:16-alpine
-    ports:
-      - '5432:5432'
+  worker:
+    <<: *backend
+    command: [node, src/composition/worker.js]
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-recall}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-recall}
-      POSTGRES_DB: ${POSTGRES_DB:-recall}
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+      <<: *backend-env
+      DATABASE_URL: postgres://recall_worker@postgres:5432/recall
+      WORKER_HEALTH_PORT: 3001
+      LLM_PROVIDER: ${LLM_PROVIDER:-stub}
+      LLM_MODEL: ${LLM_MODEL:-claude-haiku-5-5}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
-      interval: 5s
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))
+      interval: 15s
       timeout: 3s
-      retries: 10
-    networks: [recall]
-
-  redis:
-    image: redis:7-alpine
-    ports:
-      - '6379:6379'
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    networks: [recall]
+      start_period: 20s
+      retries: 3
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
 
 volumes:
-  postgres_data:
-  redis_data:
-
-networks:
-  recall:
+  pgdata:
+  redisdata:
+  files:
