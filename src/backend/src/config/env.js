@@ -94,6 +94,8 @@ export function loadEnv(role, source = process.env) {
     if (file) raw[key] = readFileSync(file, 'utf8').trim();
   }
   for (const key of Object.keys(raw)) if (raw[key] === '') delete raw[key];
+  // Розробка без .env-секретів: константа, яку перевірка нижче відхиляє в production.
+  if (role === 'api' && raw.NODE_ENV === 'development') raw.JWT_SECRET ??= DEV_JWT_SECRET;
 
   const parsed = schemas[role].safeParse(raw);
   const issues = parsed.success
@@ -106,7 +108,7 @@ export function loadEnv(role, source = process.env) {
     if (role === 'seed' && prod) issues.push('NODE_ENV: seed and reset are development-only');
     if (env.JWT_SECRET === DEV_JWT_SECRET && prod)
       issues.push('JWT_SECRET: development value is not allowed in production');
-    if (prod && env.MAIL_TRANSPORT !== 'smtp')
+    if (prod && (role === 'api' || role === 'worker') && env.MAIL_TRANSPORT !== 'smtp')
       issues.push('MAIL_TRANSPORT: only smtp is allowed in production');
     if (prod && env.SMTP_TLS_INSECURE) issues.push('SMTP_TLS_INSECURE: not allowed in production');
     if (env.MAIL_TRANSPORT === 'smtp' && !env.SMTP_HOST)

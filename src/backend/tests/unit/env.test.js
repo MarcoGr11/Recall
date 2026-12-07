@@ -52,3 +52,28 @@ describe('loadEnv', () => {
     );
   });
 });
+
+describe('loadEnv JWT_SECRET default', () => {
+  it('falls back to the dev constant only in development', () => {
+    const { JWT_SECRET: _s, ...noSecret } = API;
+    expect(loadEnv('api', { ...noSecret, NODE_ENV: 'development' }).JWT_SECRET).toBe(
+      DEV_JWT_SECRET,
+    );
+    expect(() => loadEnv('api', { ...noSecret, NODE_ENV: 'test' })).toThrow(/JWT_SECRET/);
+    expect(() =>
+      loadEnv('api', {
+        ...noSecret,
+        NODE_ENV: 'production',
+        MAIL_TRANSPORT: 'smtp',
+        SMTP_HOST: 'h',
+      }),
+    ).toThrow(/JWT_SECRET/);
+  });
+});
+
+describe('loadEnv migrate role', () => {
+  it('needs only the database settings in production', () => {
+    const env = loadEnv('migrate', { NODE_ENV: 'production', DATABASE_URL: API.DATABASE_URL });
+    expect(env.NODE_ENV).toBe('production');
+  });
+});
