@@ -20,6 +20,21 @@ describe('loadEnv', () => {
     expect(env.BUDGET_COURSE_DAILY_USD).toBe(0.5);
   });
 
+  it('PUBLIC_BASE_URL: development default, https required in production', () => {
+    expect(loadEnv('api', API).PUBLIC_BASE_URL).toBe('https://recall.local');
+    expect(loadEnv('api', { ...API, PUBLIC_BASE_URL: 'https://r.example/' }).PUBLIC_BASE_URL).toBe(
+      'https://r.example',
+    );
+    const prod = { ...API, NODE_ENV: 'production', MAIL_TRANSPORT: 'smtp', SMTP_HOST: 'h' };
+    expect(() => loadEnv('api', prod)).toThrow(/PUBLIC_BASE_URL/);
+    expect(() => loadEnv('api', { ...prod, PUBLIC_BASE_URL: 'http://r.example' })).toThrow(
+      /PUBLIC_BASE_URL/,
+    );
+    expect(loadEnv('api', { ...prod, PUBLIC_BASE_URL: 'https://r.example' }).PUBLIC_BASE_URL).toBe(
+      'https://r.example',
+    );
+  });
+
   it.each([
     ['missing variable', { DATABASE_URL: undefined }, /DATABASE_URL/],
     ['JWT_SECRET shorter than 32 bytes', { JWT_SECRET: 'short' }, /JWT_SECRET/],

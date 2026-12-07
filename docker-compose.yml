@@ -98,6 +98,7 @@ services:
       # Порожній — константа розробки з env.js (у production loadEnv її відхиляє).
       JWT_SECRET: ${JWT_SECRET:-}
       MIN_APP_VERSION: ${MIN_APP_VERSION:-0.0.0}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
       UV_THREADPOOL_SIZE: 4
     ports:
       - 127.0.0.1:3000:3000

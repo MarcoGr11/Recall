@@ -28,7 +28,8 @@ import {
 
 /**
  * @param {import('../core/ports/index.js').Adapters} a
- * @param {{ allowedEmailDomains: string[], budget: { dailyUsd: number, courseDailyUsd: number } }} config
+ * @param {{ allowedEmailDomains: string[], publicBaseUrl?: string,
+ *   budget: { dailyUsd: number, courseDailyUsd: number } }} config
  */
 export function createCore(a, config) {
   const progressPublisher = new ProgressPublisher();
@@ -38,7 +39,11 @@ export function createCore(a, config) {
 
   return {
     identity: {
-      authService: new AuthService({ ...a, allowedEmailDomains: config.allowedEmailDomains }),
+      authService: new AuthService({
+        ...a,
+        allowedEmailDomains: config.allowedEmailDomains,
+        publicBaseUrl: config.publicBaseUrl,
+      }),
     },
     courses: {
       accessPolicyService: new AccessPolicyService(a),

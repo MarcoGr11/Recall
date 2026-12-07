@@ -7,7 +7,7 @@ import { parse } from 'yaml';
 import { loadEnv } from '../config/env.js';
 import { createLogger } from '../config/logger.js';
 import { createApp } from '../inbound/http/app.js';
-import { createTokenVerifier } from '../inbound/http/middleware/jwtAuth.js';
+import { createTokenIssuer, createTokenVerifier } from '../inbound/http/middleware/jwtAuth.js';
 import { createRateLimiters } from '../inbound/http/middleware/rateLimiters.js';
 import { startJobEventsListener } from '../inbound/queue/jobEventsListener.js';
 import { attachProgressGateway } from '../inbound/socket/progressGateway.js';
@@ -28,7 +28,10 @@ const redis = createRedis(env.REDIS_URL, redisError, {
 });
 
 const { db, adapters } = buildAdapters({ env, logger, poolMax: 10, redis });
-const core = createCore(adapters, coreConfig(env));
+const core = createCore(
+  { ...adapters, accessTokenIssuer: createTokenIssuer(/** @type {any} */ (env)) },
+  coreConfig(env),
+);
 const verifyToken = createTokenVerifier(/** @type {any} */ (env));
 
 const app = await createApp({
@@ -37,11 +40,14 @@ const app = await createApp({
   verifyToken,
   limiters: createRateLimiters(redis),
   minAppVersion: env.MIN_APP_VERSION,
-  openapi:
-    env.NODE_ENV === 'production'
-      ? undefined
-      : parse(readFileSync(resolve(BACKEND_ROOT, env.OPENAPI_PATH), 'utf8')),
+  openapi: env.NODE_ENV === 'production' ? undefined : swaggerSpec(),
 });
+
+/** Swagger UI (/api/docs) виконує запити до цього ж сервера; сервери контракту — далі в переліку. */
+function swaggerSpec() {
+  const spec = parse(readFileSync(resolve(BACKEND_ROOT, env.OPENAPI_PATH), 'utf8'));
+  return { ...spec, servers: [{ url: '/api/v1', description: 'Цей сервер' }, ...spec.servers] };
+}
 
 const server = createServer(app);
 const io = attachProgressGateway(server, { core, verifyToken, logger });
