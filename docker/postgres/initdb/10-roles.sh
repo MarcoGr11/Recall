@@ -21,17 +21,29 @@ else
 fi
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
-  -v migrator_pw="$MIGRATOR_PASSWORD" -v app_pw="$APP_PASSWORD" -v worker_pw="$WORKER_PASSWORD" \
-  -v db="$POSTGRES_DB" <<'SQL'
+  -v migrator_pw="$MIGRATOR_PASSWORD" -v app_pw="$APP_PASSWORD" -v worker_pw="$WORKER_PASSWORD" <<'SQL'
 CREATE ROLE recall_migrator LOGIN;
 CREATE ROLE recall_app LOGIN;
 CREATE ROLE recall_worker LOGIN;
 SELECT format('ALTER ROLE %I PASSWORD %L', r, p) FROM (VALUES
   ('recall_migrator', :'migrator_pw'), ('recall_app', :'app_pw'), ('recall_worker', :'worker_pw')
 ) AS v(r, p) WHERE p <> '' \gexec
+SQL
 
+# Власник БД — recall_migrator; підключення — лише ролям застосунку.
+setup_db() {
+  psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$1" -v db="$1" <<'SQL'
 ALTER DATABASE :"db" OWNER TO recall_migrator;
 REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"db" TO recall_app, recall_worker;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 SQL
+}
+
+setup_db "$POSTGRES_DB"
+# Розробка: окрема БД інтеграційних тестів, щоб тести не стирали демонстраційні дані.
+if [ "${POSTGRES_HOST_AUTH_METHOD:-}" = trust ]; then
+  psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" \
+    -c "CREATE DATABASE \"${POSTGRES_DB}_test\""
+  setup_db "${POSTGRES_DB}_test"
+fi

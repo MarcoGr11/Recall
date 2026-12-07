@@ -11,12 +11,15 @@ import { createDb } from '../outbound/db/kysely.js';
 export const MIGRATIONS_DIR = fileURLToPath(new URL('../outbound/db/migrations', import.meta.url));
 
 /** @param {import('kysely').Kysely<any>} db */
-export async function migrateToLatest(db) {
-  const migrator = new Migrator({
+export const createMigrator = (db) =>
+  new Migrator({
     db,
     provider: new FileMigrationProvider({ fs, path, migrationFolder: MIGRATIONS_DIR }),
   });
-  const { error, results } = await migrator.migrateToLatest();
+
+/** @param {import('kysely').Kysely<any>} db */
+export async function migrateToLatest(db) {
+  const { error, results } = await createMigrator(db).migrateToLatest();
   return { error, results: results ?? [] };
 }
 

@@ -21,16 +21,22 @@ const REDACT = [
 export const maskEmail = (value) =>
   typeof value === 'string' ? value.replace(/^(.).*(@.*)$/, '$1***$2') : '[Redacted]';
 
-/** @param {{ level?: string, name: string }} options */
-export function createLogger({ level = 'info', name }) {
-  return pino({
-    name,
-    level,
-    redact: {
-      paths: REDACT,
-      censor: (value, path) =>
-        ['email', 'to'].includes(path.at(-1) ?? '') ? maskEmail(String(value)) : '[Redacted]',
+/**
+ * @param {{ level?: string, name: string }} options
+ * @param {import('pino').DestinationStream} [destination] За замовчуванням — stdout.
+ */
+export function createLogger({ level = 'info', name }, destination) {
+  return pino(
+    {
+      name,
+      level,
+      redact: {
+        paths: REDACT,
+        censor: (value, path) =>
+          ['email', 'to'].includes(path.at(-1) ?? '') ? maskEmail(String(value)) : '[Redacted]',
+      },
+      mixin: () => requestContext.getStore() ?? {},
     },
-    mixin: () => requestContext.getStore() ?? {},
-  });
+    destination,
+  );
 }

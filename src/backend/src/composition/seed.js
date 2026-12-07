@@ -50,6 +50,8 @@ const COURSES = [
 
 /** @param {import('kysely').Kysely<any>} db @param {{domain: string, password?: string}} opts */
 export async function seed(db, { domain, password }) {
+  // Друга лінія захисту (перша — loadEnv('seed')): демонстраційні дані не потрапляють у production.
+  if (process.env.NODE_ENV === 'production') throw new Error('seed is development-only');
   const existing = await db.selectFrom('users').select('id').limit(1).executeTakeFirst();
   if (existing) return { skipped: true };
 

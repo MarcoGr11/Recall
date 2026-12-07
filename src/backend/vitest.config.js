@@ -6,6 +6,7 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 export default defineConfig({
   test: {
     root,
+    setupFiles: ['tests/setup.js'],
     projects: [
       { extends: true, test: { name: 'unit', include: ['tests/unit/**/*.test.js'] } },
       { extends: true, test: { name: 'contract', include: ['tests/contract/**/*.test.js'] } },
