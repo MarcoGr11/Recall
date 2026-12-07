@@ -1,0 +1,66 @@
+{
+  "name": "recall",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Recall — adaptive exam preparation platform for IT students",
+  "type": "module",
+  "workspaces": [
+    "src/backend"
+  ],
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "prepare": "husky",
+    "dev": "npm run dev -w src/backend",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "tsc -p src/backend",
+    "depcruise": "depcruise src/backend/src --config src/backend/.dependency-cruiser.cjs",
+    "openapi:lint": "redocly lint docs/api/openapi.yaml",
+    "test": "vitest run --config src/backend/vitest.config.js",
+    "test:unit": "vitest run --config src/backend/vitest.config.js --project unit",
+    "test:contract": "vitest run --config src/backend/vitest.config.js --project contract",
+    "test:integration": "vitest run --config src/backend/vitest.config.js --project integration",
+    "test:coverage": "vitest run --config src/backend/vitest.config.js --project unit --coverage",
+    "db:migrate": "npm run db:migrate -w src/backend",
+    "db:seed": "npm run db:seed -w src/backend",
+    "db:reset": "npm run db:reset -w src/backend"
+  },
+  "lint-staged": {
+    "*.{js,cjs,mjs}": [
+      "eslint --max-warnings 0",
+      "prettier --check"
+    ],
+    "*.{json,yml,yaml}": "prettier --check"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "@eslint/js": "10.0.1",
+    "@redocly/cli": "2.87.0",
+    "@types/express": "5.0.6",
+    "@types/jsonwebtoken": "9.0.10",
+    "@types/multer": "2.3.0",
+    "@types/node": "24.19.4",
+    "@types/nodemailer": "8.0.2",
+    "@types/pg": "8.23.1",
+    "@types/supertest": "7.2.1",
+    "@types/swagger-ui-express": "4.1.8",
+    "@vitest/coverage-v8": "5.1.2",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "dependency-cruiser": "18.9.0",
+    "eslint": "10.16.0",
+    "eslint-config-prettier": "10.1.9",
+    "globals": "17.15.0",
+    "husky": "9.1.7",
+    "lint-staged": "17.7.0",
+    "nock": "15.0.7",
+    "prettier": "3.10.2",
+    "socket.io-client": "4.8.4",
+    "supertest": "7.3.2",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}
