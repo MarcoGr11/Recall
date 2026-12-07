@@ -80,7 +80,7 @@
 
 ## Задачі етапу реалізації
 
-- `docker-compose.yml` (виявлено аудитом AppSec 24.11.2026, S-24, S-25, S-28, S-29): прибрати публікацію портів 3000, 5432, 6379; додати сервіс Reverse Proxy (Caddy); прибрати значення `JWT_SECRET` і `POSTGRES_PASSWORD` за замовчуванням і передавати секрети як Docker secrets; увімкнути `requirepass` і ACL Redis; створити ролі PostgreSQL `recall_migrator`, `recall_app`, `recall_worker`; додати `read_only`, `no-new-privileges`, `cap_drop: ALL`, `pids_limit`, ротацію журналів; закріпити образи за digest ([[14-DevOps (Docker, CI-CD, Queue)]]).
+- [x] ~~`docker-compose.yml` (виявлено аудитом AppSec 24.11.2026, S-24, S-25, S-28, S-29)~~ — виконано 07.12.2026: `docker-compose.prod.yml` — назовні лише порт 443 Reverse Proxy (Caddy, ACME TLS-ALPN-01), мережі `edge` і `internal`, секрети — Docker secrets без значень за замовчуванням, Redis з ACL-користувачем, ролі PostgreSQL `recall_migrator`, `recall_app`, `recall_worker` (init-скрипт `docker/postgres/initdb` і міграція прав), `read_only`, `no-new-privileges`, `cap_drop: ALL`, ліміти CPU, пам'яті і процесів, ротація журналів, образи закріплено за digest, Backup Job; `docker-compose.yml` — середовище розробки з портами лише на 127.0.0.1 і Mailpit ([[14-DevOps (Docker, CI-CD, Queue)]]). Статичні сторінки universal link у Caddy — разом із мобільним застосунком
 - `.github/workflows/ci.yml` (S-30): додати `npm audit --audit-level=high`, Trivy зі SBOM, SonarQube Cloud, gitleaks, Dependabot, закріплення GitHub Actions за SHA і мінімальні `permissions` ([SRS-NFR-SEC-09](../srs.md#srs-nfr-sec-09)…[SRS-NFR-SEC-11](../srs.md#srs-nfr-sec-11), [SRS-NFR-SEC-13](../srs.md#srs-nfr-sec-13)).
 
 ## Заплановано на майбутнє (поза MVP)

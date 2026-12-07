@@ -44,7 +44,7 @@
 - Секрети (`JWT_SECRET`, паролі PostgreSQL і Redis, `ANTHROPIC_API_KEY`, облікові дані SMTP) — Docker secrets; значень за замовчуванням немає ([SRS-NFR-SEC-13](../srs.md#srs-nfr-sec-13))
 - Ролі PostgreSQL: `recall_migrator` (DDL, сервіс `migrate`), `recall_app` (DML для backend; `audit_log` — лише INSERT і SELECT), `recall_worker` (DML на таблиці генерації)
 - Контейнери: непривілейований користувач, `read_only: true` з tmpfs для тимчасових файлів, `security_opt: no-new-privileges`, `cap_drop: ALL`, `pids_limit`; образи закріплено за digest; журнали — драйвер `json-file` з `max-size: 10m`, `max-file: 5`
-- Чинний `docker-compose.yml` відкриває порти 3000, 5432 і 6379, не містить Reverse Proxy і задає `JWT_SECRET` за замовчуванням; приведення до цільової конфігурації — задача етапу реалізації ([[13-TBD відкриті питання]])
+- Реалізація (07.12.2026): `docker-compose.prod.yml` — цільова конфігурація; `docker-compose.yml` — середовище розробки: порти лише на 127.0.0.1 (PostgreSQL — 5433 на хості), Mailpit із самопідписаним сертифікатом для STARTTLS, сервіс `migrate` додатково заповнює демонстраційні дані ([[13-TBD відкриті питання]])
 - CI: dependency-cruiser перевіряє правило залежностей шарів і межі модулів
 - Reverse Proxy (Caddy): `request_body max_size 11MB`, стиснення відповідей `encode gzip`, журнал доступу без query-рядка; шлях `/health` назовні не публікується (healthcheck docker-compose звертається до backend у внутрішній мережі); статичні сторінки universal link віддаються з `Referrer-Policy: no-referrer`
 - Backend API: `trust proxy` = 1 (довіра лише Reverse Proxy для `X-Forwarded-For`)
