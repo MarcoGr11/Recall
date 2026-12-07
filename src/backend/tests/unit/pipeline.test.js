@@ -83,7 +83,14 @@ describe('HTTP pipeline', () => {
       },
     });
     expect((await request(app).get('/api/v1/courses').set(auth())).status).toBe(403);
-    expect((await request(app).get('/api/v1/me').set(auth())).status).toBe(501);
+    // Винятки SRS-FUN-82 (опис openapi.yaml): профіль, прийняття умов, вихід; refresh — публічний.
+    const excluded = [
+      request(app).get('/api/v1/me').set(auth()),
+      request(app).put('/api/v1/me/terms-acceptance').set(auth()).send({ termsVersion: '1' }),
+      request(app).post('/api/v1/auth/logout').set(auth()).send({ refreshToken: 'x' }),
+      request(app).post('/api/v1/auth/refresh').send({ refreshToken: 'x' }),
+    ];
+    for (const res of await Promise.all(excluded)) expect(res.status).toBe(501);
   });
 
   it('X-App-Version below MIN_APP_VERSION → 426; absent header passes', async () => {
