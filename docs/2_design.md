@@ -56,7 +56,7 @@
 | Вимога | Механізм | Оцінка і вузьке місце |
 | --- | --- | --- |
 | [SRS-NFR-PERF-01](./srs.md#srs-nfr-perf-01): читання, p95 ≤ 300 мс при 50 RPS | Один процес, виклики між модулями без мережі; перевірка ролі одним запитом за первинним ключем course_members; індекси підрозділу 2.7.2 | Reverse Proxy ≤ 5 мс, JWT ≤ 1 мс, перевірка ролі ≤ 5 мс, до 5 запитів SQL ≤ 60 мс, серіалізація ≤ 10 мс: ≈ 80 мс; запас ≈ 220 мс на конкуренцію за процесор хоста. Вузьке місце — процесор під час піку входів (Argon2id) і генерації |
-| [SRS-NFR-PERF-02](./srs.md#srs-nfr-perf-02): запис відповіді і завершення спроби, p95 ≤ 500 мс | Одна транзакція PostgreSQL: блокування спроби, перерахунок ≤ 15 тем, UPSERT ReviewState, COMMIT; подія — після COMMIT | ≈ 100 мс: до 15 операторів UPSERT ≈ 30 мс, COMMIT з fsync ≈ 10 мс. Вузьке місце — конкуренція блокувань рядків review_states при одночасному завершенні спроб одного студента (виключено 409 для другої спроби того самого режиму) |
+| [SRS-NFR-PERF-02](./srs.md#srs-nfr-perf-02): запис відповіді і завершення спроби, p95 ≤ 500 мс | Одна транзакція PostgreSQL: блокування спроби, перерахунок тем спроби (≤ 8 тем плану), UPSERT ReviewState, COMMIT; подія — після COMMIT | ≈ 100 мс: до 15 операторів UPSERT ≈ 30 мс, COMMIT з fsync ≈ 10 мс. Вузьке місце — конкуренція блокувань рядків review_states при одночасному завершенні спроб одного студента (виключено 409 для другої спроби того самого режиму) |
 | [SRS-NFR-RT-01](./srs.md#srs-nfr-rt-01): подія прогресу p95 ≤ 1 с | Observer у межах процесу: ProgressPublisher → ProgressGateway → кімната `course:{courseId}`, без брокера | Затримка визначається мережею клієнта; серверна частина ≤ 10 мс |
 | [SRS-NFR-ASYNC-01](./srs.md#srs-nfr-async-01): 202, p95 ≤ 200 мс | ADR-001: запис GenerationJob, постановка в чергу BullMQ [14], виклик Claude API — у Generation Worker | BudgetGuard (сума за індексом `generation_jobs_created_idx`), INSERT і постановка в Redis ≈ 20 мс. Залежність від Redis: за його недоступності — 503 з Retry-After |
 | [SRS-NFR-REL-01](./srs.md#srs-nfr-rel-01): атомарність завершення спроби | Спільна схема PostgreSQL, Unit of Work (підрозділ 2.1.2) | — |
@@ -378,7 +378,7 @@ flowchart TB
 | SMTP-провайдер | External System | SMTP (порт 587, STARTTLS) | Доставка листів, надісланих Backend API | [SRS-FUN-01](./srs.md#srs-fun-01), [SRS-FUN-55](./srs.md#srs-fun-55) |
 | LMS закладу (Moodle) | External System, поза MVP | LTI 1.3 | Напрям розвитку | — |
 
-Розгортання всіх серверних контейнерів у docker-compose з healthcheck і `restart: unless-stopped` реалізує [SRS-NFR-INFRA-01](./srs.md#srs-nfr-infra-01). Контур CI (GitHub Actions, npm audit, Trivy, SonarQube Cloud) не є елементом runtime і на діаграмі не показаний; він реалізує [SRS-NFR-SEC-09](./srs.md#srs-nfr-sec-09)…[SRS-NFR-SEC-11](./srs.md#srs-nfr-sec-11) і [SRS-NFR-MAINT-01](./srs.md#srs-nfr-maint-01). Поточний `docker-compose.yml` не містить Reverse Proxy, Generation Worker, Backup Job і сегментації мереж, а також публікує порти 5432 і 6379, не вмикає AOF і restart policy; конвеєр CI наразі виконує лише lint і модульні тести. Приведення конфігурації до діаграми виконується на етапі реалізації.
+Розгортання всіх серверних контейнерів у docker-compose з healthcheck і `restart: unless-stopped` реалізує [SRS-NFR-INFRA-01](./srs.md#srs-nfr-infra-01). Контур CI (GitHub Actions, npm audit, Trivy, SonarQube Cloud) не є елементом runtime і на діаграмі не показаний; він реалізує [SRS-NFR-SEC-09](./srs.md#srs-nfr-sec-09)…[SRS-NFR-SEC-11](./srs.md#srs-nfr-sec-11) і [SRS-NFR-MAINT-01](./srs.md#srs-nfr-maint-01). Перевірку доступності [SRS-NFR-OBS-03](./srs.md#srs-nfr-obs-03) виконує скрипт cron хоста з регламенту оператора, тому окремий контейнер для неї не потрібен. Для демонстрації і юзабіліті-тестування система розгортається на ноутбуці автора в одній мережі Wi-Fi з учасниками, листи перехоплює Mailpit замість SMTP-провайдера ([srs.md](./srs.md) §1.5). Поточний `docker-compose.yml` не містить Reverse Proxy, Generation Worker, Backup Job і сегментації мереж, а також публікує порти 5432 і 6379, не вмикає AOF і restart policy; конвеєр CI наразі виконує лише lint і модульні тести. Приведення конфігурації до діаграми виконується на етапі реалізації.
 
 Таблиця 2.10 – Зв'язки діаграми контейнерів
 
@@ -528,7 +528,7 @@ flowchart LR
         scorer["<b>QualityScorer</b><br/>[pure] q за часткою правильних"]
         sm2["<b>SM2Scheduler</b><br/>[pure] EF, інтервал на спробу"]
         prio["<b>DailyPlanPrioritizer</b><br/>кандидати, питання approved"]
-        alloc["<b>PlanAllocator</b><br/>[pure] P, квоти 2…8, ліміт 30"]
+        alloc["<b>PlanAllocator</b><br/>[pure] P, квоти 3…8, ліміт 30"]
         mockS["<b>MockTestService</b><br/>структура, пул, вибір питань"]
         genS["<b>GenerationJobService</b>"]
         budget["<b>BudgetGuard</b><br/>добовий ліміт"]
@@ -679,16 +679,18 @@ flowchart LR
 | CourseRoleGuard | Inbound (middleware) | Перевірка формату UUID `courseId` (400) до звернення до БД; декларативна перевірка role_in_course для маршруту і приєднання до кімнати через AccessPolicyService; 403 | AccessPolicyService | [SRS-FUN-03](./srs.md#srs-fun-03), [SRS-FUN-06](./srs.md#srs-fun-06), [SRS-FUN-11](./srs.md#srs-fun-11), [SRS-FUN-44](./srs.md#srs-fun-44), [SRS-NFR-SEC-05](./srs.md#srs-nfr-sec-05) |
 | UploadMiddleware | Inbound (middleware) | Приймання multipart у тимчасовий файл на диску: PDF ≤ 10 МБ, MIME application/pdf, сигнатура %PDF; не більше 3 частин, поле `structure` ≤ 64 КБ; 413, 415. Обмеження текстового шару [SRS-FUN-51](./srs.md#srs-fun-51) перевіряє CourseService | multer | [SRS-FUN-09](./srs.md#srs-fun-09), [SRS-FUN-10](./srs.md#srs-fun-10), [SRS-NFR-SEC-07](./srs.md#srs-nfr-sec-07) |
 | ValidationMiddleware | Inbound (middleware) | Валідація body, params, query за схемою zod у режимі `.strict()` (невідоме поле → 400), формування DTO; масив `errors` не містить вхідних значень | zod | [SRS-NFR-SEC-07](./srs.md#srs-nfr-sec-07) |
+| AppVersionMiddleware | Inbound (middleware) | Порівняння заголовка `X-App-Version` з `MIN_APP_VERSION`: нижча версія → 426; запит без заголовка (браузер, скрипти оператора) пропускається; перевірка прийнятої версії умов використання для автентифікованих запитів → 403 `terms-not-accepted` | — | [SRS-FUN-81](./srs.md#srs-fun-81), [SRS-FUN-82](./srs.md#srs-fun-82) |
 | ErrorHandler | Inbound (middleware) | Відображення доменних помилок у HTTP-коди, формат RFC 9457, без stack trace і без вхідних значень | Logger | [SRS-NFR-OBS-01](./srs.md#srs-nfr-obs-01) |
 | HealthController | Inbound | GET /health лише у внутрішній мережі docker-compose (Reverse Proxy цей шлях не публікує): 200 за доступності PostgreSQL, 503 — за недоступності; стан Redis — у полі `queue` (`up`, `down`) без впливу на код відповіді | HealthService | [SRS-NFR-OBS-02](./srs.md#srs-nfr-obs-02) |
 | AuthController | Inbound | Реєстрація, підтвердження пошти, вхід, оновлення токенів, вихід, відновлення доступу, профіль поточного користувача (`GET /me`) | AuthService | [SRS-FUN-01](./srs.md#srs-fun-01), [SRS-FUN-02](./srs.md#srs-fun-02), [SRS-FUN-53](./srs.md#srs-fun-53), [SRS-FUN-55](./srs.md#srs-fun-55) |
-| CourseController | Inbound | Курси, теми, контрольні заходи, коди запрошення, матеріали, зразки | CourseService, InvitationService | [SRS-FUN-04](./srs.md#srs-fun-04)…[SRS-FUN-10](./srs.md#srs-fun-10) |
+| CourseController | Inbound | Курси, теми (з архівацією), контрольні заходи, коди запрошення, матеріали, зразки; видалення без залежностей, передача власності, самостійний вихід, копіювання курсу | CourseService, InvitationService | [SRS-FUN-04](./srs.md#srs-fun-04)…[SRS-FUN-10](./srs.md#srs-fun-10), [SRS-FUN-64](./srs.md#srs-fun-64)…[SRS-FUN-67](./srs.md#srs-fun-67), [SRS-FUN-69](./srs.md#srs-fun-69), [SRS-FUN-80](./srs.md#srs-fun-80) |
 | AttemptController | Inbound | Початок спроби (для режиму mock_test — через MockTestService), читання, фіксація відповіді, завершення | TestDeliveryService, AttemptService, MockTestService | [SRS-FUN-13](./srs.md#srs-fun-13)…[SRS-FUN-17](./srs.md#srs-fun-17), [SRS-FUN-54](./srs.md#srs-fun-54) |
-| PlanController | Inbound | Персональний план на день; користувач без ролі student у жодному курсі → 403 | DailyPlanPrioritizer, AccessPolicyService | [SRS-FUN-20](./srs.md#srs-fun-20), [SRS-FUN-21](./srs.md#srs-fun-21), [SRS-FUN-50](./srs.md#srs-fun-50) |
-| MockTestController | Inbound | Публікація і перелік пробних тестів; спробу mock_test створює AttemptController | MockTestService | [SRS-FUN-34](./srs.md#srs-fun-34)…[SRS-FUN-36](./srs.md#srs-fun-36) |
-| GenerationController | Inbound | Постановка задач генерації; 202 Accepted; стан задачі за ідентифікатором | GenerationJobService | [SRS-FUN-22](./srs.md#srs-fun-22), [SRS-FUN-52](./srs.md#srs-fun-52), [SRS-NFR-ASYNC-01](./srs.md#srs-nfr-async-01) |
-| ModerationController | Inbound | Схвалення, редагування, відхилення чернеток | ModerationService | [SRS-FUN-28](./srs.md#srs-fun-28) |
-| MonitoringController | Inbound | Теплова карта, підтвердження засвоєння | MasteryService | [SRS-FUN-46](./srs.md#srs-fun-46), [SRS-FUN-47](./srs.md#srs-fun-47) |
+| PlanController | Inbound | Персональний план на день зі станом `ready`, `completed` або `empty`; користувач без ролі student у жодному курсі → 200 з `reason = no-courses` | DailyPlanPrioritizer, AccessPolicyService | [SRS-FUN-20](./srs.md#srs-fun-20), [SRS-FUN-21](./srs.md#srs-fun-21), [SRS-FUN-50](./srs.md#srs-fun-50), [SRS-FUN-58](./srs.md#srs-fun-58) |
+| ProgressController | Inbound | Власний прогрес студента за темами (дані дерева знань) і сторінкована історія власних спроб | MasteryService, IAttemptRepository | [SRS-FUN-60](./srs.md#srs-fun-60), [SRS-FUN-61](./srs.md#srs-fun-61) |
+| MockTestController | Inbound | Публікація, перелік, видалення без спроб і результати групи пробних тестів; спробу mock_test створює AttemptController | MockTestService | [SRS-FUN-34](./srs.md#srs-fun-34)…[SRS-FUN-36](./srs.md#srs-fun-36), [SRS-FUN-70](./srs.md#srs-fun-70) |
+| GenerationController | Inbound | Постановка задач генерації; 202 Accepted; стан задачі за ідентифікатором, перелік задач курсу, стан бюджету | GenerationJobService, BudgetGuard | [SRS-FUN-22](./srs.md#srs-fun-22), [SRS-FUN-52](./srs.md#srs-fun-52), [SRS-FUN-73](./srs.md#srs-fun-73), [SRS-FUN-75](./srs.md#srs-fun-75), [SRS-NFR-ASYNC-01](./srs.md#srs-nfr-async-01) |
+| ModerationController | Inbound | Схвалення (у тому числі масове), редагування, відхилення чернеток; ручне створення та імпорт питань; редагування тексту і вилучення схваленого питання; повідомлення про помилки в питаннях | ModerationService | [SRS-FUN-28](./srs.md#srs-fun-28), [SRS-FUN-56](./srs.md#srs-fun-56), [SRS-FUN-57](./srs.md#srs-fun-57), [SRS-FUN-63](./srs.md#srs-fun-63), [SRS-FUN-72](./srs.md#srs-fun-72), [SRS-FUN-77](./srs.md#srs-fun-77) |
+| MonitoringController | Inbound | Теплова карта і її експорт CSV, підтвердження і відкликання засвоєння, знімок активних спроб курсу | MasteryService, AntiCheatEventService | [SRS-FUN-46](./srs.md#srs-fun-46), [SRS-FUN-47](./srs.md#srs-fun-47), [SRS-FUN-68](./srs.md#srs-fun-68), [SRS-FUN-71](./srs.md#srs-fun-71), [SRS-FUN-74](./srs.md#srs-fun-74) |
 | AntiCheatController | Inbound | Приймання буферизованих подій антисписування через REST | AntiCheatEventService | [SRS-FUN-37](./srs.md#srs-fun-37), [SRS-FUN-38](./srs.md#srs-fun-38), [SRS-FUN-41](./srs.md#srs-fun-41) |
 | PrivacyController | Inbound | Видалення облікового запису після повторної автентифікації паролем (`POST /me/deletion`) | PrivacyService | [SRS-FUN-48](./srs.md#srs-fun-48) |
 | ProgressGateway | Inbound | Кімнати курсів `course:{courseId}` і персональні кімнати `user:{userId}` Socket.io; перевірка ролі через AccessPolicyService під час приєднання до кімнати; перевірка строку дії токена на кожній події без звернення до бази даних, після закінчення — подія `auth.expired` і розрив з'єднання; виключення з кімнати при вилученні учасника з курсу; ліміт 60 подій клієнта за хвилину на з'єднання; трансляція подій ProgressPublisher (надсилання плануються через `setImmediate`, винятки слухача перехоплюються) | AntiCheatEventService, ProgressPublisher (Observer), AccessPolicyService | [SRS-FUN-30](./srs.md#srs-fun-30), [SRS-FUN-39](./srs.md#srs-fun-39), [SRS-FUN-43](./srs.md#srs-fun-43), [SRS-FUN-44](./srs.md#srs-fun-44), [SRS-NFR-RT-01](./srs.md#srs-nfr-rt-01) |
@@ -697,22 +699,22 @@ flowchart LR
 | HealthService | Core (platform) | Перевірка доступності PostgreSQL (визначає код відповіді) і Redis (поле `queue`) для GET /health | ITransactionManager, IJobQueue | [SRS-NFR-OBS-02](./srs.md#srs-nfr-obs-02) |
 | AuthService | Core | Перевірка домену корпоративної пошти; реєстрація без розкриття існування облікового запису (завжди 202, для наявної адреси — лист «обліковий запис уже існує»); вхід з перевіркою пароля до перевірки підтвердження пошти і хешуванням фіктивного пароля для відсутньої адреси; одноразові токени підтвердження пошти і відновлення доступу (зберігається хеш SHA-256), видача і ротація токенів, reuse detection, вихід із відкликанням сімейства refresh-токенів, хешування паролів Argon2id (бібліотека `argon2`, повторне хешування застарілих параметрів, нормалізація NFKC, перелік поширених паролів, не більше 4 обчислень одночасно); ротація refresh-токена під `SELECT … FOR UPDATE`; ліміт невдалих входів за парою «адреса + IP» і за адресою; запис подій `password_reset` і `token_reuse` в журнал аудиту | IUserRepository, IRefreshTokenRepository, IEmailTokenRepository, IMailSender, IAuditLogRepository | [SRS-FUN-01](./srs.md#srs-fun-01), [SRS-FUN-02](./srs.md#srs-fun-02), [SRS-NFR-SEC-01](./srs.md#srs-nfr-sec-01)…[SRS-NFR-SEC-03](./srs.md#srs-nfr-sec-03), [SRS-FUN-53](./srs.md#srs-fun-53), [SRS-FUN-55](./srs.md#srs-fun-55) |
 | CourseService | Core (courses) | Курси, теми, контрольні заходи, ролі, обмеження co-instructor; перевірка належності вкладених ідентифікаторів (тема, контрольний захід, учасник) курсу зі шляху, інакше 404; перевірка текстового шару PDF (≤ 60 сторінок, ≤ 40 000 токенів, доменні помилки `pdf-no-text-layer`, `pdf-too-long` → 422); збереження PDF до транзакції і видалення файлу при її відкаті; запис матеріалу і журналу аудиту в одній транзакції | ICourseRepository, IFileStorage, IPdfTextExtractor, ITransactionManager, ContentAuditLog | [SRS-FUN-03](./srs.md#srs-fun-03), [SRS-FUN-06](./srs.md#srs-fun-06)…[SRS-FUN-10](./srs.md#srs-fun-10), [SRS-FUN-51](./srs.md#srs-fun-51) |
-| InvitationService | Core | Створення, відкликання і застосування кодів запрошення | ICourseRepository | [SRS-FUN-04](./srs.md#srs-fun-04), [SRS-FUN-05](./srs.md#srs-fun-05) |
+| InvitationService | Core | Створення, відкликання і застосування кодів запрошення; одноразовість коду co_instructor (`used_at` під `SELECT … FOR UPDATE`) | ICourseRepository | [SRS-FUN-04](./srs.md#srs-fun-04), [SRS-FUN-05](./srs.md#srs-fun-05) |
 | TestDeliveryService | Core | Рандомізація питань і варіантів, видача без ознаки правильної відповіді, серверний таймер, перевірка власника спроби і чинного членства student у курсі спроби (інакше 404) | IQuestionReadRepository, IAttemptRepository | [SRS-FUN-13](./srs.md#srs-fun-13)…[SRS-FUN-15](./srs.md#srs-fun-15), [SRS-FUN-54](./srs.md#srs-fun-54) |
-| AttemptService | Core | Перевірка ролі student за `courseId` з тіла (practice, mock_test) або хоча б в одному курсі (daily_plan), інакше 403; перевірка належності `topicId`, `controlEventId` курсу і `questionId` спробі (інакше 404); фіксація відповіді з ідемпотентністю за (attemptId, questionId) і публікацією події прогресу; при завершенні спроби — транзакція «результати спроби + ReviewState» (один перерахунок на тему) | ITransactionManager, IAttemptRepository, IReviewStateRepository, QualityScorer, SM2Scheduler, ProgressPublisher | [SRS-FUN-16](./srs.md#srs-fun-16), [SRS-FUN-19](./srs.md#srs-fun-19), [SRS-FUN-43](./srs.md#srs-fun-43), [SRS-NFR-REL-01](./srs.md#srs-nfr-rel-01), [SRS-NFR-PERF-02](./srs.md#srs-nfr-perf-02) |
-| QualityScorer | Core (чиста функція) | Обчислення q для теми за часткою правильних відповідей (табл. А.1 [srs.md](./srs.md)) | — | [SRS-FUN-17](./srs.md#srs-fun-17) |
-| SM2Scheduler | Core (чиста функція) | Один перерахунок EF, інтервалу, кількості повторень, дати повторення на тему при завершенні спроби; EF не змінюється при q < 3 | — | [SRS-FUN-19](./srs.md#srs-fun-19) |
+| AttemptService | Core | Перевірка ролі student за `courseId` з тіла (practice, mock_test) або хоча б в одному курсі (daily_plan), інакше 403; перевірка належності `topicId`, `controlEventId` курсу і `questionId` спробі (інакше 404); фіксація відповіді з ідемпотентністю за (attemptId, questionId) і публікацією події прогресу; при завершенні спроби — транзакція «результати спроби + ReviewState» (для daily_plan і mock_test не більше одного перерахунку на тему на добу, practice ReviewState не змінює); після завершення daily_plan і practice — правильні варіанти і пояснення в результаті | ITransactionManager, IAttemptRepository, IReviewStateRepository, QualityScorer, SM2Scheduler, ProgressPublisher | [SRS-FUN-16](./srs.md#srs-fun-16), [SRS-FUN-19](./srs.md#srs-fun-19), [SRS-FUN-43](./srs.md#srs-fun-43), [SRS-NFR-REL-01](./srs.md#srs-nfr-rel-01), [SRS-NFR-PERF-02](./srs.md#srs-nfr-perf-02) |
+| QualityScorer | Core (чиста функція) | Обчислення q для теми за часткою правильних відповідей (табл. А.1 [srs.md](./srs.md)) і за кількістю правильних для n < 3 | — | [SRS-FUN-17](./srs.md#srs-fun-17) |
+| SM2Scheduler | Core (чиста функція) | Один перерахунок EF, інтервалу (не більше 365 днів), кількості повторень, дати повторення на тему при завершенні спроби; EF не змінюється при q < 3 | — | [SRS-FUN-19](./srs.md#srs-fun-19) |
 | DailyPlanPrioritizer | Core (scheduling) | Завантаження тем-кандидатів, ReviewState і контрольних заходів, передавання їх у PlanAllocator, вибір питань approved за розподілом | IReviewStateRepository, ICourseRepository, IQuestionReadRepository, PlanAllocator | [SRS-FUN-20](./srs.md#srs-fun-20), [SRS-FUN-21](./srs.md#srs-fun-21), [SRS-FUN-50](./srs.md#srs-fun-50), [SRS-NFR-PERF-01](./srs.md#srs-nfr-perf-01) |
-| PlanAllocator | Core (чиста функція) | Пріоритет P := d_overdue + 10 / max(1, d_event), відбір ≤ 15 тем, розподіл ≤ 30 питань (2…8 на тему), рівномірний розподіл при ΣP = 0 (підрозділ 2.8.2) | — | [SRS-FUN-20](./srs.md#srs-fun-20), [SRS-FUN-21](./srs.md#srs-fun-21), [SRS-NFR-MAINT-01](./srs.md#srs-nfr-maint-01) |
+| PlanAllocator | Core (чиста функція) | Пріоритет P := min(d_overdue, 10) + 10 / max(1, d_event), два списки (активні курси і підтримка), ≤ 3 нові теми, відбір ≤ 8 тем, розподіл ≤ 30 питань (3…8 на тему), рівномірний розподіл при ΣP = 0 (підрозділ 2.8.2) | — | [SRS-FUN-20](./srs.md#srs-fun-20), [SRS-FUN-21](./srs.md#srs-fun-21), [SRS-NFR-MAINT-01](./srs.md#srs-nfr-maint-01) |
 | MockTestService | Core | Перевірка належності зразка контрольному заходу і курсу (інакше 404); структура пробного тесту за зразком, перевірка пулу 2 × структура, вибір питань за давністю | TestDeliveryService, IQuestionReadRepository, IAttemptRepository | [SRS-FUN-34](./srs.md#srs-fun-34)…[SRS-FUN-36](./srs.md#srs-fun-36) |
 | GenerationJobService | Core | Запис GenerationJob зі статусом queued до постановки в чергу, постановка задачі з типом контенту і idempotency_key як jobId; стан задачі за ідентифікатором; перевірка належності `lectureMaterialId` або `sourceTestId` курсу зі шляху (інакше 404) | BudgetGuard, IGenerationJobRepository, IJobQueue | [SRS-FUN-22](./srs.md#srs-fun-22), [SRS-FUN-52](./srs.md#srs-fun-52), [SRS-NFR-REL-02](./srs.md#srs-nfr-rel-02) |
-| BudgetGuard | Core (generation) | Перевірка в транзакції з `pg_advisory_xact_lock`, що серіалізує одночасні постановки, добового ліміту за сумою фактичної вартості cost_usd задач поточної доби UTC і резерву 0,024 USD на кожну задачу в станах queued і processing; доменна помилка `BudgetExceededError` (ErrorHandler → 429) | IGenerationJobRepository | [SRS-NFR-COST-02](./srs.md#srs-nfr-cost-02) |
-| ModerationService | Core (generation) | Зміна статусу чернетки і запис у журнал аудиту в одній транзакції; доступ student лише до approved | IQuestionWriteRepository, ContentAuditLog, ITransactionManager | [SRS-FUN-28](./srs.md#srs-fun-28), [SRS-FUN-29](./srs.md#srs-fun-29) |
-| MasteryService | Core | Частка правильних відповідей «студент × тема», confirmed_by; користувач без ролі student у курсі або тема іншого курсу → 404 | IAttemptRepository, ICourseRepository | [SRS-FUN-46](./srs.md#srs-fun-46), [SRS-FUN-47](./srs.md#srs-fun-47) |
-| AntiCheatEventService | Core | Збереження подій виходу і знімків екрана, агрегати для моніторингу | IAntiCheatEventRepository, ProgressPublisher | [SRS-FUN-37](./srs.md#srs-fun-37)…[SRS-FUN-39](./srs.md#srs-fun-39), [SRS-FUN-41](./srs.md#srs-fun-41) |
+| BudgetGuard | Core (generation) | Перевірка в транзакції з `pg_advisory_xact_lock`, що серіалізує одночасні постановки, добового ліміту і квоти курсу (0,5 USD) за сумою фактичної вартості cost_usd задач поточної доби UTC і резерву 0,024 USD на кожну задачу в станах queued і processing; доменна помилка `BudgetExceededError` (ErrorHandler → 429); стан бюджету для викладача | IGenerationJobRepository | [SRS-NFR-COST-02](./srs.md#srs-nfr-cost-02) |
+| ModerationService | Core (generation) | Зміна статусу чернетки і запис у журнал аудиту в одній транзакції; масове схвалення ≤ 100 атомарно; ручне створення і імпорт «усе або нічого» з тією самою валідацією; редагування тексту схваленого питання з version + 1; вилучення з `voidAnswers`; попередження про дублікати (J ≥ 0,8); повідомлення студентів про помилки; доступ student лише до approved | IQuestionWriteRepository, ContentAuditLog, ITransactionManager | [SRS-FUN-28](./srs.md#srs-fun-28), [SRS-FUN-29](./srs.md#srs-fun-29), [SRS-FUN-56](./srs.md#srs-fun-56), [SRS-FUN-57](./srs.md#srs-fun-57), [SRS-FUN-63](./srs.md#srs-fun-63), [SRS-FUN-72](./srs.md#srs-fun-72), [SRS-FUN-77](./srs.md#srs-fun-77), [SRS-FUN-78](./srs.md#srs-fun-78) |
+| MasteryService | Core | Засвоєння «студент × тема» за останніми 10 відповідями без `voided`, confirmed_by, відкликання, прогрес студента; підтвердження в завершеному курсі → 409 `course-completed`; користувач без ролі student у курсі або тема іншого курсу → 404 | IAttemptRepository, ICourseRepository | [SRS-FUN-46](./srs.md#srs-fun-46), [SRS-FUN-47](./srs.md#srs-fun-47), [SRS-FUN-60](./srs.md#srs-fun-60), [SRS-FUN-68](./srs.md#srs-fun-68) |
+| AntiCheatEventService | Core | Збереження подій виходу і знімків екрана спроб mock_test; накопичувальні агрегати `exit_count`, `away_ms` спроб daily_plan і practice; агрегати і знімок активних спроб для моніторингу | IAntiCheatEventRepository, ProgressPublisher | [SRS-FUN-37](./srs.md#srs-fun-37)…[SRS-FUN-39](./srs.md#srs-fun-39), [SRS-FUN-41](./srs.md#srs-fun-41) |
 | ProgressPublisher | Core (monitoring) | Шина доменних подій (EventEmitter) у межах процесу для прогресу, антисписування, задач генерації і завершення спроб; `emit` — лише після COMMIT; доставка best-effort | — | [SRS-FUN-30](./srs.md#srs-fun-30), [SRS-FUN-39](./srs.md#srs-fun-39), [SRS-FUN-43](./srs.md#srs-fun-43) |
 | ContentAuditLog | Core | Журнал дій з контентом | IAuditLogRepository | [SRS-FUN-12](./srs.md#srs-fun-12) |
-| PrivacyService | Core (privacy) | Повторна автентифікація поточним паролем (403 `reauthentication-failed`); відмова для власника курсів (409 `owner-has-courses`); видалення облікового запису зі знеособленням і видаленням подій антисписування в одній транзакції; видалення подій антисписування за строком; запис події `delete` сутності `user` в журнал аудиту | IUserRepository, IAntiCheatEventRepository, IAuditLogRepository, ITransactionManager | [SRS-FUN-48](./srs.md#srs-fun-48), [SRS-FUN-49](./srs.md#srs-fun-49) |
+| PrivacyService | Core (privacy) | Повторна автентифікація поточним паролем (403 `reauthentication-failed`); відмова для власника курсів без передачі власності (409 `owner-has-courses`); видалення облікового запису з псевдонімізацією, видаленням членства в курсах, ReviewState і подій антисписування в одній транзакції (GAP-15); видалення подій антисписування за строком; запис події `delete` сутності `user` в журнал аудиту | IUserRepository, IAntiCheatEventRepository, IAuditLogRepository, ITransactionManager | [SRS-FUN-48](./srs.md#srs-fun-48), [SRS-FUN-49](./srs.md#srs-fun-49) |
 | IUserRepository, IRefreshTokenRepository, IEmailTokenRepository (таблиці email_verification_tokens і password_reset_tokens), IMailSender, ICourseRepository, IAttemptRepository, IReviewStateRepository, IQuestionReadRepository, IQuestionWriteRepository, IAntiCheatEventRepository, IAuditLogRepository, IGenerationJobRepository, ITransactionManager, IFileStorage, IPdfTextExtractor, IJobQueue | Ports | Інтерфейси сховищ, транзакцій, файлів, вилучення тексту і черги, описані JSDoc; поточна транзакція ITransactionManager зберігається в AsyncLocalStorage; IQuestionReadRepository не повертає ознаку правильної відповіді (ISP) | — | [SRS-FUN-14](./srs.md#srs-fun-14), [SRS-NFR-REL-01](./srs.md#srs-nfr-rel-01) |
 | Pg*Repository, PgTransactionManager | Outbound | Реалізації репозиторіїв і транзакцій на Kysely з драйвером pg; лише параметризовані запити; фільтр за `courseId` для сутностей курсу і за `userId` для спроб; явний перелік полів INSERT, UPDATE і SELECT (`password_hash` — лише в методі перевірки пароля); обмеження UNIQUE (attempt_id, question_id) | Kysely, pg, PostgreSQL 16 | [SRS-FUN-16](./srs.md#srs-fun-16), [SRS-NFR-REL-01](./srs.md#srs-nfr-rel-01) |
 | PdfjsTextExtractor | Outbound | Вилучення текстового шару і кількості сторінок PDF в пулі з двох потоків `worker_threads` з тайм-аутом 30 с на документ і `resourceLimits` 256 МБ, щоб не блокувати event loop; `isEvalSupported: false` | pdfjs-dist ≥ 4.2.67 | [SRS-FUN-51](./srs.md#srs-fun-51) |
@@ -721,7 +723,7 @@ flowchart LR
 | ConsoleMailSender | Outbound | Реалізація IMailSender для середовищ dev і test: лист з посиланням записується в журнал застосунку замість надсилання; адаптер обирається змінною оточення `MAIL_TRANSPORT` (`smtp` або `console`), у production допускається лише `smtp` | pino | [SRS-FUN-01](./srs.md#srs-fun-01), [SRS-FUN-55](./srs.md#srs-fun-55) |
 | BullMqJobQueue | Outbound | Постановка задач BullMQ з jobId := idempotency_key, attempts = 3, exponential backoff 5 с, requestId у даних задачі | bullmq, Redis 7 | [SRS-NFR-ASYNC-03](./srs.md#srs-nfr-async-03), [SRS-NFR-REL-02](./srs.md#srs-nfr-rel-02), [SRS-NFR-OBS-01](./srs.md#srs-nfr-obs-01) |
 
-**Періодичні задачі.** Generation Worker виконує дві повторювані задачі окремої черги `maintenance` (BullMQ Job Scheduler; один запуск на інтервал незалежно від кількості процесів): щохвилини обробник MaintenanceJobHandler вибирає спроби `status = 'in_progress' AND deadline_at < now` (індекс `attempts_in_progress_deadline_idx`), завершує кожну алгоритмом підрозділу 2.8.1 через AttemptService зі статусом `expired` і повертає перелік `expiredAttemptIds` як результат задачі, за яким JobEventsListener у Backend API публікує події завершення спроб (ProgressPublisher процесу worker не має слухачів Socket.io); тим самим обробником щохвилини повторно ставляться в чергу задачі generation_jobs у стані queued, старші за 1 хв, з тим самим jobId (ADR-001); щодоби о 03:00 Europe/Kyiv PrivacyService видаляє події антисписування за [SRS-FUN-49](./srs.md#srs-fun-49). Сервіси Core спільні для Backend API і Generation Worker (одна кодова база, підрозділ 2.2.2), тому окремої реалізації логіки завершення спроби немає ([SRS-FUN-15](./srs.md#srs-fun-15), [SRS-FUN-19](./srs.md#srs-fun-19)).
+**Періодичні задачі.** Generation Worker виконує дві повторювані задачі окремої черги `maintenance` (BullMQ Job Scheduler; один запуск на інтервал незалежно від кількості процесів): щохвилини обробник MaintenanceJobHandler вибирає спроби `status = 'in_progress' AND deadline_at < now` (індекс `attempts_in_progress_deadline_idx`), завершує кожну алгоритмом підрозділу 2.8.1 через AttemptService зі статусом `expired` і повертає перелік `expiredAttemptIds` як результат задачі, за яким JobEventsListener у Backend API публікує події завершення спроб (ProgressPublisher процесу worker не має слухачів Socket.io); тим самим обробником щохвилини повторно ставляться в чергу задачі generation_jobs у стані queued, старші за 1 хв, з тим самим jobId (ADR-001); щодоби о 03:00 Europe/Kyiv PrivacyService видаляє події антисписування спроб mock_test за [SRS-FUN-49](./srs.md#srs-fun-49). Сервіси Core спільні для Backend API і Generation Worker (одна кодова база, підрозділ 2.2.2), тому окремої реалізації логіки завершення спроби немає ([SRS-FUN-15](./srs.md#srs-fun-15), [SRS-FUN-19](./srs.md#srs-fun-19)).
 
 Таблиця 2.12 – Типи зв'язків діаграм компонентів
 
@@ -810,7 +812,7 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 
 ## 2.5. Специфікація міжсервісних контрактів та топологія API-маршрутів
 
-Контракт REST API контейнера Backend API (підрозділ 2.2.2) специфіковано у форматі OpenAPI 3.0.3 [49] у файлі [api/openapi.yaml](./api/openapi.yaml): 47 операцій на 41 шляху, згрупованих у 9 тегів (табл. 2.14). Специфікацію перевірено інструментом `redocly lint` (набір правил recommended) без помилок і попереджень; протокол аудиту контракту — [17-AI Insights.md](./17-AI%20Insights.md), Запис 18. Події реального часу (Socket.io) до контракту REST не входять і описані в підрозділі 2.3.
+Контракт REST API контейнера Backend API (підрозділ 2.2.2) специфіковано у форматі OpenAPI 3.0.3 [49] у файлі [api/openapi.yaml](./api/openapi.yaml): 69 операцій на 58 шляхах, згрупованих у 10 тегів (табл. 2.14). Специфікацію перевірено інструментом `redocly lint` (набір правил recommended) без помилок і попереджень; протокол аудиту контракту — [17-AI Insights.md](./17-AI%20Insights.md), Запис 18. Події реального часу (Socket.io) до контракту REST не входять і описані в підрозділі 2.3.
 
 ### 2.5.1. Загальні правила контракту
 
@@ -820,25 +822,27 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 - Автентифікація — схема `bearerAuth` (HTTP Bearer, JWT), задана глобально; `security: []` мають лише сім публічних операцій групи Auth.
 - Авторизація — роль у курсі перевіряє CourseRoleGuard на кожному запиті ([SRS-NFR-SEC-05](./srs.md#srs-nfr-sec-05)); ролі кожної операції наведено в розширенні `x-roles`, трасування до SRS — у розширенні `x-srs`. Запит до ресурсу іншого курсу повертає 403, до спроби іншого студента того самого курсу — 404 ([SRS-FUN-54](./srs.md#srs-fun-54)). Для маршрутів без `courseId` у шляху (`/me/daily-plan`, `/attempts/…`) роль student перевіряє сервіс Core (PlanController, AttemptService, табл. 2.11). Вкладений ідентифікатор (тема, захід, матеріал, зразок, питання, учасник) іншого курсу в шляху або тілі → 404.
 - Схеми тіл запитів мають `required`, `additionalProperties: false` і межі значень: `minLength`/`maxLength`, `minimum`/`maximum`, `pattern`, `minItems`/`maxItems`/`uniqueItems`. Пошта — `format: email`, до 254 символів; пароль — від 10 до 128 символів; файл PDF — до 10 485 760 байт.
-- Значення enum збігаються з ENUM-типами схеми даних (табл. 2.29): `course_role`, `control_event_type`, `question_type`, `question_status`, `question_source`, `attempt_mode`, `attempt_status`, `attempt_event_type`, `generation_job_type`, `generation_job_status`.
+- Значення enum збігаються з ENUM-типами схеми даних (табл. 2.29): `course_role`, `control_event_type`, `question_type`, `question_status`, `question_source`, `attempt_mode`, `attempt_status`, `attempt_event_type`, `generation_job_type`, `generation_job_status`, `question_report_reason`, `question_report_status`.
 - Колекції повертаються сторінками: параметри `page` (1…100) і `limit` (1…100, за замовчуванням 20), тобто глибина не більше 10 000 записів, конверт відповіді `{items, page, limit, total}`.
 - Створення ресурсу повертає 201; заголовок `Location` повертається лише для ресурсів з операцією GET (`POST /courses`, `POST /attempts`) і для задачі генерації (202 на `GET …/generation-jobs/{jobId}`). `POST …/answers` повертає 200, оскільки повторне надсилання замінює відповідь на те саме питання; `POST …/events` повертає 200 з кількістю прийнятих і дубльованих подій. Повторний `DELETE` коду запрошення повертає 204: відкликаний код зберігається.
 - Помилки повертаються в одному форматі `application/problem+json` за RFC 9457 з полями `type`, `title`, `status`, `detail`, `instance`, `requestId` і масивом `errors` з JSON Pointer на поле запиту (табл. 2.15). Кожна операція документує 401 (крім публічних), 429, 500 і 503; операції з параметрами шляху або тілом — 400; операції з тілом — 413 і 415; коди 403, 404, 409 і 422 — відповідно до своєї логіки; для 429 і 503 передається заголовок `Retry-After`.
-- Розмір тіла обмежено на двох рівнях: Reverse Proxy відхиляє тіло понад 11 МБ (`request_body max_size`), Backend API — JSON понад 100 КБ і файл понад 10 МБ (413). Reverse Proxy стискає відповіді (gzip). CORS middleware не підключено, оскільки браузерного клієнта немає.
+- Розмір тіла обмежено на двох рівнях: Reverse Proxy відхиляє тіло понад 11 МБ (`request_body max_size`), Backend API — JSON понад 100 КБ, PDF понад 10 МБ і файл імпорту питань понад 1 МБ (413).
+- Мобільний клієнт передає заголовок `X-App-Version`; версія, нижча за мінімальну підтримувану, отримує 426 ([SRS-FUN-81](./srs.md#srs-fun-81)), тому несумісні зміни контракту не ламають застарілі збірки мовчки. Reverse Proxy стискає відповіді (gzip). CORS middleware не підключено, оскільки браузерного клієнта немає.
 
 Таблиця 2.14 – Групи операцій REST API
 
 | Група (тег) | Шляхи | Ролі | Вимоги |
 | --- | --- | --- | --- |
 | Auth | `/auth/register`, `/auth/verify-email`, `/auth/verify-email/resend`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/password-reset/request`, `/auth/password-reset/confirm` | Публічні, крім `logout` | [SRS-FUN-01](./srs.md#srs-fun-01), [SRS-FUN-02](./srs.md#srs-fun-02), [SRS-FUN-53](./srs.md#srs-fun-53), [SRS-FUN-55](./srs.md#srs-fun-55), [SRS-NFR-SEC-02](./srs.md#srs-nfr-sec-02) |
-| Me | `/me`, `/me/deletion` | Автентифікований користувач | [SRS-FUN-02](./srs.md#srs-fun-02), [SRS-FUN-48](./srs.md#srs-fun-48) |
-| Courses | `/me/memberships`, `/courses`, `/courses/{courseId}`, `…/members`, `…/members/{userId}`, `…/invite-codes`, `…/invite-codes/{inviteCodeId}` | owner; читання курсу — усі ролі; учасники — owner, co_instructor | [SRS-FUN-03](./srs.md#srs-fun-03), [SRS-FUN-04](./srs.md#srs-fun-04), [SRS-FUN-05](./srs.md#srs-fun-05), [SRS-FUN-06](./srs.md#srs-fun-06), [SRS-FUN-07](./srs.md#srs-fun-07) |
-| Content | `…/topics`, `…/topics/{topicId}`, `…/control-events`, `…/control-events/{controlEventId}`, `…/lecture-materials`, `…/topics/{topicId}/lecture-materials`, `…/source-tests`, `…/control-events/{controlEventId}/source-tests` | owner, co_instructor; читання тем і заходів — усі ролі | [SRS-FUN-07](./srs.md#srs-fun-07)…[SRS-FUN-11](./srs.md#srs-fun-11), [SRS-FUN-51](./srs.md#srs-fun-51), [SRS-NFR-SEC-07](./srs.md#srs-nfr-sec-07) |
-| Generation | `…/generation-jobs`, `…/generation-jobs/{jobId}` | owner, co_instructor | [SRS-FUN-22](./srs.md#srs-fun-22), [SRS-FUN-52](./srs.md#srs-fun-52), [SRS-NFR-ASYNC-01](./srs.md#srs-nfr-async-01), [SRS-NFR-REL-02](./srs.md#srs-nfr-rel-02), [SRS-NFR-COST-02](./srs.md#srs-nfr-cost-02) |
-| Moderation | `…/questions`, `…/questions/{questionId}`, `…/approval`, `…/rejection` | owner, co_instructor | [SRS-FUN-12](./srs.md#srs-fun-12), [SRS-FUN-28](./srs.md#srs-fun-28), [SRS-FUN-29](./srs.md#srs-fun-29) |
-| Learning | `/me/daily-plan`, `/attempts`, `/attempts/{attemptId}`, `…/answers`, `…/completion`, `…/events` | student | [SRS-FUN-13](./srs.md#srs-fun-13)…[SRS-FUN-17](./srs.md#srs-fun-17), [SRS-FUN-19](./srs.md#srs-fun-19), [SRS-FUN-20](./srs.md#srs-fun-20), [SRS-FUN-21](./srs.md#srs-fun-21), [SRS-FUN-50](./srs.md#srs-fun-50), [SRS-FUN-36](./srs.md#srs-fun-36)…[SRS-FUN-38](./srs.md#srs-fun-38), [SRS-FUN-54](./srs.md#srs-fun-54) |
-| Mock tests | `…/mock-tests`, `…/control-events/{controlEventId}/mock-test` | Публікація — owner, co_instructor; перелік — усі ролі | [SRS-FUN-34](./srs.md#srs-fun-34), [SRS-FUN-35](./srs.md#srs-fun-35) |
-| Monitoring | `…/heatmap`, `…/members/{userId}/mastery-confirmations/{topicId}` | owner, co_instructor | [SRS-FUN-46](./srs.md#srs-fun-46), [SRS-FUN-47](./srs.md#srs-fun-47) |
+| Me | `/me`, `/me/deletion`, `/me/terms-acceptance` | Автентифікований користувач | [SRS-FUN-02](./srs.md#srs-fun-02), [SRS-FUN-48](./srs.md#srs-fun-48), [SRS-FUN-82](./srs.md#srs-fun-82) |
+| Courses | `/me/memberships`, `/me/memberships/{courseId}`, `/courses`, `/courses/{courseId}`, `…/ownership-transfer`, `…/copies`, `…/members`, `…/members/{userId}`, `…/invite-codes`, `…/invite-codes/{inviteCodeId}` | owner; читання курсу — усі ролі; учасники — owner, co_instructor; вихід — student, co_instructor | [SRS-FUN-03](./srs.md#srs-fun-03)…[SRS-FUN-07](./srs.md#srs-fun-07), [SRS-FUN-65](./srs.md#srs-fun-65), [SRS-FUN-67](./srs.md#srs-fun-67), [SRS-FUN-69](./srs.md#srs-fun-69), [SRS-FUN-76](./srs.md#srs-fun-76), [SRS-FUN-80](./srs.md#srs-fun-80) |
+| Content | `…/topics`, `…/topics/{topicId}`, `…/control-events`, `…/control-events/{controlEventId}`, `…/lecture-materials`, `…/lecture-materials/{lectureMaterialId}`, `…/topics/{topicId}/lecture-materials`, `…/source-tests`, `…/control-events/{controlEventId}/source-tests` | owner, co_instructor; читання тем і заходів — усі ролі | [SRS-FUN-07](./srs.md#srs-fun-07)…[SRS-FUN-11](./srs.md#srs-fun-11), [SRS-FUN-51](./srs.md#srs-fun-51), [SRS-FUN-64](./srs.md#srs-fun-64), [SRS-NFR-SEC-07](./srs.md#srs-nfr-sec-07) |
+| Generation | `…/generation-jobs`, `…/generation-jobs/{jobId}`, `…/generation-budget` | owner, co_instructor | [SRS-FUN-22](./srs.md#srs-fun-22), [SRS-FUN-31](./srs.md#srs-fun-31), [SRS-FUN-52](./srs.md#srs-fun-52), [SRS-FUN-73](./srs.md#srs-fun-73), [SRS-FUN-75](./srs.md#srs-fun-75), [SRS-NFR-ASYNC-01](./srs.md#srs-nfr-async-01), [SRS-NFR-REL-02](./srs.md#srs-nfr-rel-02), [SRS-NFR-COST-02](./srs.md#srs-nfr-cost-02) |
+| Moderation | `…/questions`, `…/questions/{questionId}`, `…/approval`, `…/rejection`, `…/retirement`, `…/questions/{questionId}/reports`, `…/question-imports`, `…/question-approvals`, `…/question-reports`, `…/question-reports/{reportId}` | owner, co_instructor; повідомлення про помилку — student | [SRS-FUN-12](./srs.md#srs-fun-12), [SRS-FUN-28](./srs.md#srs-fun-28), [SRS-FUN-29](./srs.md#srs-fun-29), [SRS-FUN-56](./srs.md#srs-fun-56), [SRS-FUN-57](./srs.md#srs-fun-57), [SRS-FUN-63](./srs.md#srs-fun-63), [SRS-FUN-72](./srs.md#srs-fun-72), [SRS-FUN-77](./srs.md#srs-fun-77), [SRS-FUN-78](./srs.md#srs-fun-78) |
+| Learning | `/me/daily-plan`, `/attempts`, `/attempts/{attemptId}`, `…/answers`, `…/completion`, `…/events` | student | [SRS-FUN-13](./srs.md#srs-fun-13)…[SRS-FUN-17](./srs.md#srs-fun-17), [SRS-FUN-19](./srs.md#srs-fun-19), [SRS-FUN-20](./srs.md#srs-fun-20), [SRS-FUN-21](./srs.md#srs-fun-21), [SRS-FUN-50](./srs.md#srs-fun-50), [SRS-FUN-36](./srs.md#srs-fun-36)…[SRS-FUN-38](./srs.md#srs-fun-38), [SRS-FUN-54](./srs.md#srs-fun-54), [SRS-FUN-58](./srs.md#srs-fun-58), [SRS-FUN-59](./srs.md#srs-fun-59), [SRS-FUN-62](./srs.md#srs-fun-62) |
+| Mock tests | `…/mock-tests`, `…/control-events/{controlEventId}/mock-test` | Публікація і скасування — owner, co_instructor; перелік — усі ролі | [SRS-FUN-34](./srs.md#srs-fun-34), [SRS-FUN-35](./srs.md#srs-fun-35), [SRS-FUN-64](./srs.md#srs-fun-64) |
+| Monitoring | `…/heatmap`, `…/heatmap-export`, `…/live-attempts`, `…/mock-test/results`, `…/members/{userId}/mastery-confirmations/{topicId}` | owner, co_instructor | [SRS-FUN-46](./srs.md#srs-fun-46), [SRS-FUN-47](./srs.md#srs-fun-47), [SRS-FUN-68](./srs.md#srs-fun-68), [SRS-FUN-70](./srs.md#srs-fun-70), [SRS-FUN-71](./srs.md#srs-fun-71), [SRS-FUN-74](./srs.md#srs-fun-74) |
+| Progress | `/me/topics`, `/me/attempts` | Автентифікований користувач (дані лише власні) | [SRS-FUN-60](./srs.md#srs-fun-60), [SRS-FUN-61](./srs.md#srs-fun-61) |
 
 Скорочення «…» у табл. 2.14 позначає префікс `/courses/{courseId}`; повний перелік операцій з методами, тілами і відповідями наведено в [api/openapi.yaml](./api/openapi.yaml).
 
@@ -848,13 +852,14 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 | --- | --- | --- |
 | 400 | `/problems/validation-error`, `/problems/invalid-token` | Тіло або параметри не відповідають схемі; одноразовий токен з листа прострочений або використаний |
 | 401 | `/problems/unauthorized`, `/problems/invalid-credentials`, `/problems/refresh-token-reused` | Відсутній або прострочений access-токен; невірна пошта або пароль (без розрізнення причини); повторне використання анульованого refresh-токена |
-| 403 | `/problems/forbidden`, `/problems/email-not-verified`, `/problems/reauthentication-failed` | Роль у курсі не дозволяє дію або ресурс належить іншому курсу; вхід з правильним паролем до підтвердження пошти; невірний пароль повторної автентифікації перед видаленням облікового запису |
+| 403 | `/problems/forbidden`, `/problems/email-not-verified`, `/problems/reauthentication-failed`, `/problems/terms-not-accepted` | Роль у курсі не дозволяє дію або ресурс належить іншому курсу; вхід з правильним паролем до підтвердження пошти; невірний пароль повторної автентифікації перед видаленням облікового запису або передачею власності; не прийнято поточну версію умов використання |
 | 404 | `/problems/not-found` | Ресурс не існує, належить іншому студенту того самого курсу або вкладений ідентифікатор належить іншому курсу |
-| 409 | `/problems/version-conflict`, `/problems/attempt-finished`, `/problems/already-member`, `/problems/idempotency-key-in-progress`, `/problems/attempt-in-progress`, `/problems/owner-has-courses` | Конфлікт зі станом ресурсу, зокрема розбіжність версії питання під час модерації; видалення облікового запису власника курсів; `attempt-in-progress` містить член-розширення `attemptId` для продовження спроби |
+| 409 | `/problems/version-conflict`, `/problems/attempt-finished`, `/problems/already-member`, `/problems/idempotency-key-in-progress`, `/problems/attempt-in-progress`, `/problems/owner-has-courses`, `/problems/has-dependencies`, `/problems/course-completed`, `/problems/owner-cannot-leave`, `/problems/report-already-open` | Конфлікт зі станом ресурсу, зокрема розбіжність версії питання під час модерації і масового схвалення; видалення облікового запису власника курсів; видалення об'єкта із залежностями; зміна засвоєння в завершеному курсі; `attempt-in-progress` містить член-розширення `attemptId` для продовження спроби |
 | 413 | `/problems/payload-too-large` | Файл понад 10 МБ або JSON-тіло понад 100 КБ |
 | 415 | `/problems/unsupported-media-type` | Content-Type не відповідає операції; файл не є PDF за MIME-типом або сигнатурою `%PDF` |
-| 422 | `/problems/email-domain-not-allowed`, `/problems/pdf-no-text-layer`, `/problems/pdf-too-long`, `/problems/attempt-expired`, `/problems/option-not-in-question`, `/problems/invite-code-invalid`, `/problems/insufficient-question-pool`, `/problems/idempotency-key-mismatch`, `/problems/plan-empty`, `/problems/password-too-common` | Запит валідний за схемою, але порушує бізнес-правило |
-| 429 | `/problems/rate-limited`, `/problems/budget-exceeded` | Перевищено ліміт запитів ([SRS-NFR-SEC-08](./srs.md#srs-nfr-sec-08)) або добовий ліміт вартості генерації ([SRS-NFR-COST-02](./srs.md#srs-nfr-cost-02)) |
+| 422 | `/problems/email-domain-not-allowed`, `/problems/pdf-no-text-layer`, `/problems/pdf-too-long`, `/problems/attempt-expired`, `/problems/option-not-in-question`, `/problems/invite-code-invalid`, `/problems/insufficient-question-pool`, `/problems/idempotency-key-mismatch`, `/problems/plan-empty`, `/problems/password-too-common`, `/problems/question-not-editable`, `/problems/import-invalid`, `/problems/transfer-target-invalid`, `/problems/terms-version-mismatch` | Запит валідний за схемою, але порушує бізнес-правило; `plan-empty` містить член-розширення `reason` (`no-courses`, `no-questions`, `all-done`) |
+| 426 | `/problems/upgrade-required` | Версія мобільного клієнта з заголовка `X-App-Version` нижча за `MIN_APP_VERSION` ([SRS-FUN-81](./srs.md#srs-fun-81)) |
+| 429 | `/problems/rate-limited`, `/problems/budget-exceeded` | Перевищено ліміт запитів ([SRS-NFR-SEC-08](./srs.md#srs-nfr-sec-08)), добовий ліміт вартості генерації або квоту курсу ([SRS-NFR-COST-02](./srs.md#srs-nfr-cost-02)) |
 | 500 | `/problems/internal-error` | Непередбачена помилка; деталі — лише в журналі за `requestId` |
 | 503 | `/problems/service-unavailable` | PostgreSQL або Redis тимчасово недоступні |
 
@@ -885,7 +890,7 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/GenerationJob"
+              $ref: "#/components/schemas/GenerationJobBatch"
       "409":
         $ref: "#/components/responses/Conflict"
       "422":
@@ -900,15 +905,17 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 
 **Завантаження PDF.** Лекційні матеріали і зразки тестів приймаються як `multipart/form-data` з частиною `file` (`contentType: application/pdf`, `maxLength: 10485760`); структура зразка тесту передається частиною `structure` типу `application/json`. Перевищення розміру повертає 413, інший тип — 415, документ без текстового шару або понад 60 сторінок чи 40 000 токенів — 422 ([SRS-FUN-51](./srs.md#srs-fun-51)). Тимчасовий файл multer пише на диск, а не в пам'ять; кількість частин multipart обмежено трьома, поле `structure` — 64 КБ. Текстовий шар видобуває пул з двох потоків `worker_threads` з тайм-аутом 30 с; завантаження обмежено 20 файлами на годину на користувача ([SRS-NFR-SEC-08](./srs.md#srs-nfr-sec-08)).
 
+**Імпорт питань ([SRS-FUN-57](./srs.md#srs-fun-57)).** `POST /courses/{courseId}/question-imports` приймає `multipart/form-data` з частиною `file` у форматі CSV або JSON (≤ 1 МБ, ≤ 500 питань). Файл CSV — UTF-8 без BOM або з BOM, роздільник — кома, екранування за RFC 4180 (поле з комою, лапками або переходом рядка береться в подвійні лапки), перший рядок — заголовок. Стовпці: `topicPosition` — `position` теми курсу (неархівної); `type` — `single` або `multi`; `stem` — 1…2000 символів, допускаються блоки коду Markdown; `explanation` — до 2000 символів, може бути порожнім; `correct` — номери правильних варіантів через `;` (для `single` — рівно один); `option1`…`option8` — тексти варіантів до 500 символів, щонайменше два непорожні, порожні стовпці в кінці ігноруються. Файл JSON — об'єкт `{"questions": [...]}`, елементи якого мають поля `topicPosition`, `type`, `stem`, `explanation` і `options` у форматі QuestionOptionInput. Імпорт виконується в одній транзакції: за будь-якої помилки відповідь 422 `import-invalid` містить `errors[]` з JSON Pointer `/rows/{номер рядка CSV, заголовок — рядок 1}/{стовпець}` або `/questions/{індекс}/{поле}`, і жодне питання не створюється. Приклад — [questions-import.csv](./api/examples/questions-import.csv).
+
 ### 2.5.3. Карта інтерфейсних маршрутів системи
 
-Матриця (табл. 2.16) містить усі 47 операцій контракту [api/openapi.yaml](./api/openapi.yaml) в порядку їх опису і згенерована з контракту, тому збігається з ним за методом, шляхом, параметрами і межами значень. URI наведено відносно базового `https://{host}/api/v1`. Параметри шляху (`courseId`, `topicId`, `userId` тощо) — UUID і в графі «Вхідні параметри» не повторюються. Позначка `?` після імені поля — необов'язкове поле; іменовані типи (`ControlEventType`, `SourceTestStructureItem`, `AttemptEvent`, `QuestionOptionInput`) розкрито в `components.schemas` контракту. Усі маршрути, крім позначених «публічний», вимагають заголовка `Authorization: Bearer <access-токен>`. Усі операції обробляє контейнер Backend API (підрозділ 2.2.2); у графі «Обробник» наведено контролер з табл. 2.11. Generation Worker HTTP-запитів не приймає і виконує задачу, поставлену операцією API-REQ-33 (DF-01).
+Матриця (табл. 2.16) містить усі 69 операцій контракту [api/openapi.yaml](./api/openapi.yaml): операції API-REQ-01…API-REQ-47 — у порядку їх опису в контракті, API-REQ-48…API-REQ-69 додано рішеннями автора від 25.11.2026 наприкінці, щоб ідентифікатори, на які посилаються потоки DF-01…DF-03, не змінилися. Матрицю згенеровано з контракту, тому збігається з ним за методом, шляхом, параметрами і межами значень. URI наведено відносно базового `https://{host}/api/v1`. Параметри шляху (`courseId`, `topicId`, `userId` тощо) — UUID і в графі «Вхідні параметри» не повторюються. Позначка `?` після імені поля — необов'язкове поле; іменовані типи (`ControlEventType`, `SourceTestStructureItem`, `AttemptEvent`, `QuestionOptionInput`) розкрито в `components.schemas` контракту. Усі маршрути, крім позначених «публічний», вимагають заголовка `Authorization: Bearer <access-токен>`. Усі операції обробляє контейнер Backend API (підрозділ 2.2.2); у графі «Обробник» наведено контролер з табл. 2.11. Generation Worker HTTP-запитів не приймає і виконує задачу, поставлену операцією API-REQ-33 (DF-01).
 
 Таблиця 2.16 – Карта інтерфейсних маршрутів системи
 
 | ID | Метод | URI | Вхідні параметри / Payload | Призначення | Доступ | Обробник у Backend API |
 | --- | --- | --- | --- | --- | --- | --- |
-| API-REQ-01 | POST | `/auth/register` | body: `email`: string(email, ≤ 254), `password`: string(10…128), `displayName`: string(1…64) | Реєстрація; завжди 202 без розкриття існування адреси | публічний | AuthController |
+| API-REQ-01 | POST | `/auth/register` | body: `email`: string(email, ≤ 254), `password`: string(10…128), `displayName`: string(1…64), `termsVersion`: string(1…16) | Реєстрація; завжди 202 без розкриття існування адреси | публічний | AuthController |
 | API-REQ-02 | POST | `/auth/verify-email` | body: `token`: string(43, base64url) | Підтвердження пошти одноразовим токеном | публічний | AuthController |
 | API-REQ-03 | POST | `/auth/verify-email/resend` | body: `email`: string(email, ≤ 254) | Повторний лист підтвердження | публічний | AuthController |
 | API-REQ-04 | POST | `/auth/login` | body: `email`: string(email, ≤ 254), `password`: string(1…128) | Вхід, видача пари токенів | публічний | AuthController |
@@ -918,13 +925,13 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 | API-REQ-08 | POST | `/auth/password-reset/confirm` | body: `token`: string(43, base64url), `newPassword`: string(10…128) | Встановлення нового пароля за токеном | публічний | AuthController |
 | API-REQ-09 | GET | `/me` | — | Профіль поточного користувача | автентифікований | AuthController |
 | API-REQ-10 | POST | `/me/deletion` | body: `password`: string(1…128) | Видалення облікового запису після повторної автентифікації паролем | автентифікований | PrivacyController |
-| API-REQ-11 | GET | `/me/daily-plan` | — | Попередній перегляд плану на день | student | PlanController |
+| API-REQ-11 | GET | `/me/daily-plan` | — | Попередній перегляд плану на день зі станом ready, completed або empty і причиною | автентифікований (порожній план без ролі student) | PlanController |
 | API-REQ-12 | POST | `/me/memberships` | body: `code`: string(8, A–Z без I, O і 2–9) | Приєднання до курсу за кодом запрошення | автентифікований | CourseController |
 | API-REQ-13 | GET | `/courses` | query `page`: integer(1…100, за замовч. 1); query `limit`: integer(1…100, за замовч. 20) | Курси поточного користувача | автентифікований | CourseController |
 | API-REQ-14 | POST | `/courses` | body: `title`: string(1…200), `topics?`: {`title`: string(1…200)}[] (0…100) | Створення курсу з темами | автентифікований | CourseController |
 | API-REQ-15 | GET | `/courses/{courseId}` | — | Картка курсу | owner, co_instructor, student | CourseController |
 | API-REQ-16 | PATCH | `/courses/{courseId}` | body: `title`: string(1…200) | Зміна назви курсу | owner | CourseController |
-| API-REQ-17 | DELETE | `/courses/{courseId}` | — | Видалення курсу | owner | CourseController |
+| API-REQ-17 | DELETE | `/courses/{courseId}` | — | Видалення курсу; незавершені спроби → expired ([SRS-FUN-66](./srs.md#srs-fun-66)) | owner | CourseController |
 | API-REQ-18 | GET | `/courses/{courseId}/members` | query `page`: integer(1…100, за замовч. 1); query `limit`: integer(1…100, за замовч. 20) | Учасники курсу | owner, co_instructor | CourseController |
 | API-REQ-19 | DELETE | `/courses/{courseId}/members/{userId}` | — | Виключення учасника | owner | CourseController |
 | API-REQ-20 | GET | `/courses/{courseId}/invite-codes` | query `page`: integer(1…100, за замовч. 1); query `limit`: integer(1…100, за замовч. 20) | Коди запрошення курсу | owner | CourseController |
@@ -940,10 +947,10 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 | API-REQ-30 | POST | `/courses/{courseId}/topics/{topicId}/lecture-materials` | multipart: `file`: string(binary, ≤ 10 МБ) | Завантаження PDF лекції до теми | owner, co_instructor | CourseController |
 | API-REQ-31 | GET | `/courses/{courseId}/source-tests` | query `page`: integer(1…100, за замовч. 1); query `limit`: integer(1…100, за замовч. 20) | Зразки тестів курсу | owner, co_instructor | CourseController |
 | API-REQ-32 | POST | `/courses/{courseId}/control-events/{controlEventId}/source-tests` | multipart: `file`: string(binary, ≤ 10 МБ), `timeLimitMinutes`: integer(1…240), `structure`: SourceTestStructureItem[] (1…200) | Завантаження PDF зразка тесту | owner, co_instructor | CourseController |
-| API-REQ-33 | POST | `/courses/{courseId}/generation-jobs` | header `Idempotency-Key`: string(uuid); body: `type`: string(lecture_test), `lectureMaterialId`: string(uuid) **або** `type`: string(mock_questions), `sourceTestId`: string(uuid) | Постановка задачі генерації в чергу (виконує Generation Worker, DF-01) | owner, co_instructor | GenerationController |
+| API-REQ-33 | POST | `/courses/{courseId}/generation-jobs` | header `Idempotency-Key`: string(uuid); body: `type`: string(lecture_test), `lectureMaterialId`: string(uuid), `questionCount?`: integer(5…20, за замовч. 10), `regenerate?`: boolean **або** `type`: string(mock_questions), `sourceTestId`: string(uuid), `regenerate?`: boolean | Постановка задачі генерації в чергу (виконує Generation Worker, DF-01); для зразка — партії по 5 питань | owner, co_instructor | GenerationController |
 | API-REQ-34 | GET | `/courses/{courseId}/generation-jobs/{jobId}` | — | Стан задачі генерації | owner, co_instructor | GenerationController |
 | API-REQ-35 | GET | `/courses/{courseId}/questions` | query `page`: integer(1…100, за замовч. 1); query `limit`: integer(1…100, за замовч. 20); query `status`: QuestionStatus(за замовч. draft); query `topicId`: string(uuid); query `generationJobId`: string(uuid) | Питання курсу з фільтрами за статусом, темою, задачею | owner, co_instructor | ModerationController |
-| API-REQ-36 | PATCH | `/courses/{courseId}/questions/{questionId}` | body: (не менше 2 полів) `version`: integer(≥ 1), `topicId?`: string(uuid), `type?`: QuestionType, `stem?`: string(1…2000), `explanation?`: string(≤ 2000), `options?`: QuestionOptionInput[] (2…8) | Редагування чернетки | owner, co_instructor | ModerationController |
+| API-REQ-36 | PATCH | `/courses/{courseId}/questions/{questionId}` | body: (не менше 2 полів) `version`: integer(≥ 1), `topicId?`: string(uuid), `type?`: QuestionType, `stem?`: string(1…2000), `explanation?`: string(≤ 2000), `options?`: QuestionOptionInput[] (2…8) | Редагування чернетки або текстових полів схваленого питання | owner, co_instructor | ModerationController |
 | API-REQ-37 | POST | `/courses/{courseId}/questions/{questionId}/approval` | body: `version`: integer(≥ 1) | Схвалення чернетки | owner, co_instructor | ModerationController |
 | API-REQ-38 | POST | `/courses/{courseId}/questions/{questionId}/rejection` | body: `version`: integer(≥ 1), `reason`: string(1…500) | Відхилення чернетки | owner, co_instructor | ModerationController |
 | API-REQ-39 | POST | `/attempts` | body: `mode`: string(daily_plan) **або** `mode`: string(practice), `courseId`: string(uuid), `topicId`: string(uuid) **або** `mode`: string(mock_test), `courseId`: string(uuid), `controlEventId`: string(uuid) | Початок спроби (план, практика, пробний тест) | student | AttemptController (mock_test — через MockTestService) |
@@ -955,6 +962,28 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 | API-REQ-45 | PUT | `/courses/{courseId}/control-events/{controlEventId}/mock-test` | body: `sourceTestId`: string(uuid) | Публікація пробного тесту за зразком | owner, co_instructor | MockTestController |
 | API-REQ-46 | GET | `/courses/{courseId}/heatmap` | query `page`: integer(1…100, за замовч. 1); query `limit`: integer(1…100, за замовч. 20) | Теплова карта засвоєння | owner, co_instructor | MonitoringController |
 | API-REQ-47 | PUT | `/courses/{courseId}/members/{userId}/mastery-confirmations/{topicId}` | — | Підтвердження засвоєння теми | owner, co_instructor | MonitoringController |
+| API-REQ-48 | PUT | `/me/terms-acceptance` | body: `termsVersion`: string(1…16) | Прийняття поточної версії умов використання | автентифікований | AuthController |
+| API-REQ-49 | GET | `/me/topics` | — | Власний прогрес за темами (дані дерева знань) | автентифікований (порожньо без ролі student) | ProgressController |
+| API-REQ-50 | GET | `/me/attempts` | query `page`: integer(1…100, за замовч. 1); query `limit`: integer(1…100, за замовч. 20) | Історія власних спроб | автентифікований | ProgressController |
+| API-REQ-51 | DELETE | `/me/memberships/{courseId}` | — | Самостійний вихід з курсу (Should) | student, co_instructor | CourseController |
+| API-REQ-52 | POST | `/courses/{courseId}/ownership-transfer` | body: `newOwnerId`: string(uuid), `password`: string(1…128) | Передача власності співвикладачу | owner | CourseController |
+| API-REQ-53 | POST | `/courses/{courseId}/copies` | body: `title`: string(1…200) | Копіювання курсу на новий навчальний рік (Should) | owner | CourseController |
+| API-REQ-54 | DELETE | `/courses/{courseId}/control-events/{controlEventId}` | — | Видалення заходу без залежностей | owner, co_instructor | CourseController |
+| API-REQ-55 | DELETE | `/courses/{courseId}/lecture-materials/{lectureMaterialId}` | — | Видалення матеріалу без задач генерації | owner, co_instructor | CourseController |
+| API-REQ-56 | GET | `/courses/{courseId}/generation-jobs` | query `page`, `limit`; query `status`: GenerationJobStatus | Перелік задач генерації курсу | owner, co_instructor | GenerationController |
+| API-REQ-57 | GET | `/courses/{courseId}/generation-budget` | — | Стан бюджету генерації (Should) | owner, co_instructor | GenerationController |
+| API-REQ-58 | POST | `/courses/{courseId}/questions` | body: `topicId`: string(uuid), `type`: QuestionType, `stem`: string(1…2000), `explanation?`: string(≤ 2000), `options`: QuestionOptionInput[] (2…8), `replacesQuestionId?`: string(uuid) | Ручне створення питання зі статусом approved | owner, co_instructor | ModerationController |
+| API-REQ-59 | POST | `/courses/{courseId}/question-imports` | multipart: `file`: CSV або JSON (≤ 1 МБ, ≤ 500 питань) | Імпорт питань «усе або нічого» (Should) | owner, co_instructor | ModerationController |
+| API-REQ-60 | POST | `/courses/{courseId}/question-approvals` | body: `items`: {`questionId`: string(uuid), `version`: integer(≥ 1)}[] (1…100) | Масове схвалення чернеток | owner, co_instructor | ModerationController |
+| API-REQ-61 | GET | `/courses/{courseId}/question-reports` | query `page`, `limit`; query `status`: QuestionReportStatus(за замовч. open) | Повідомлення про помилки в питаннях (Should) | owner, co_instructor | ModerationController |
+| API-REQ-62 | PATCH | `/courses/{courseId}/question-reports/{reportId}` | body: `status`: string(resolved, rejected) | Закриття повідомлення (Should) | owner, co_instructor | ModerationController |
+| API-REQ-63 | POST | `/courses/{courseId}/questions/{questionId}/retirement` | body: `version`: integer(≥ 1), `voidAnswers?`: boolean | Вилучення схваленого питання | owner, co_instructor | ModerationController |
+| API-REQ-64 | POST | `/courses/{courseId}/questions/{questionId}/reports` | body: `reason`: QuestionReportReason, `comment?`: string(1…500) | Повідомлення студента про помилку (Should) | student | ModerationController |
+| API-REQ-65 | DELETE | `/courses/{courseId}/control-events/{controlEventId}/mock-test` | — | Скасування публікації пробного тесту без спроб | owner, co_instructor | MockTestController |
+| API-REQ-66 | GET | `/courses/{courseId}/control-events/{controlEventId}/mock-test/results` | query `page`, `limit` | Результати пробного тесту групи | owner, co_instructor | MockTestController |
+| API-REQ-67 | GET | `/courses/{courseId}/heatmap-export` | — | Експорт теплової карти в CSV (Should) | owner, co_instructor | MonitoringController |
+| API-REQ-68 | GET | `/courses/{courseId}/live-attempts` | — | Знімок активних спроб курсу | owner, co_instructor | MonitoringController |
+| API-REQ-69 | DELETE | `/courses/{courseId}/members/{userId}/mastery-confirmations/{topicId}` | — | Відкликання підтвердження засвоєння | owner, co_instructor | MonitoringController |
 
 Поза контрактом REST залишається `GET /health` (HealthController, табл. 2.11): Reverse Proxy цей шлях не публікує, його викликає лише healthcheck docker-compose у внутрішній мережі, тому анонімний доступ ззовні до стану PostgreSQL і Redis відсутній.
 
@@ -982,7 +1011,7 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 
 1. Mobile App надсилає `POST /api/v1/attempts/{attemptId}/answers` (API-REQ-41) з тілом JSON `{questionId, optionIds}`.
 2. Спільні кроки транспорту і конвеєра без CourseRoleGuard: `courseId` у шляху немає. ValidationMiddleware перевіряє UUID `attemptId` і тіло (інакше 400).
-3. TestDeliveryService перевіряє, що спроба належить поточному студенту і що студент досі є учасником курсу спроби (інакше 404 без розкриття існування чужої спроби), а питання `questionId` входить до спроби (інакше 404).
+3. TestDeliveryService перевіряє, що спроба належить поточному студенту, має статус in_progress і що студент досі є учасником курсу спроби (інакше 404 без розкриття існування чужої спроби; спроби виключеного учасника вже завершено зі статусом expired за [SRS-FUN-67](./srs.md#srs-fun-67)), а питання `questionId` входить до спроби (інакше 404).
 4. AttemptService у транзакції блокує рядок спроби і перевіряє статус до строку: завершена або прострочена (`finished`, `expired`) спроба → 409 `attempt-finished`; відповідь після `deadlineAt` → 422 `attempt-expired`; варіант не з цього питання → 422 `option-not-in-question`. Відповідь записується за ключем (attemptId, questionId), повторне надсилання замінює обрані варіанти.
 5. Після COMMIT ProgressPublisher публікує подію прогресу з `correct` і `q`; ProgressGateway надсилає її в кімнату `course:{courseId}` курсу питання (для спроби `daily_plan`, у якої `courseId` дорівнює null, — курсу самого питання). Членство в кімнаті мають лише owner і co_instructor ([SRS-FUN-44](./srs.md#srs-fun-44)), тому ознака правильності студенту не надходить.
 6. Відповідь 200 без ознаки правильності ([SRS-FUN-14](./srs.md#srs-fun-14)). Відповідь, збережена клієнтом локально під час обриву зв'язку і надіслана після `deadlineAt`, відхиляється з 422 і в результаті не враховується (UC-01, EF-01C).
@@ -1000,7 +1029,7 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 
 ## 2.6. Моделювання користувацького досвіду та транзакційних сценаріїв
 
-Поведінковий контур системи і межі коду, що розробляється, визначено діаграмою прецедентів UML [50] (рис. 2.5), побудованою в CASE-інструменті StarUML; модель зберігається у файлі [assets/uml/recall-use-cases.mdj](assets/uml/recall-use-cases.mdj). Межа системи «Recall» охоплює мобільний клієнт і серверну частину. Ліворуч розміщено первинних акторів з ієрархією узагальнень: Студент і Викладач (co-instructor) успадковують прецеденти Користувача (реєстрація, вхід, відновлення пароля, видалення облікового запису), Власник курсу (owner) успадковує прецеденти Викладача і додає керування курсом. Праворуч розміщено вторинних акторів — Поштовий сервіс (SMTP-провайдер) і Claude API, з якими взаємодіють прецеденти «Надіслати службовий лист» і «Поставити задачу генерації в чергу». Відношення «include» виносить спільну обов'язкову поведінку (службовий лист для реєстрації і відновлення пароля; завершення спроби з оновленням плану SM-2; постановку задачі генерації), «extend» — умовну поведінку з точками розширення (продовження незавершеної спроби, завершення за таймером, фіксація виходу із застосунку, повторний лист підтвердження, повторна генерація після збою).
+Поведінковий контур системи і межі коду, що розробляється, визначено діаграмою прецедентів UML [50] (рис. 2.5), побудованою в CASE-інструменті StarUML; модель зберігається у файлі [assets/uml/recall-use-cases.mdj](assets/uml/recall-use-cases.mdj). Межа системи «Recall» охоплює мобільний клієнт і серверну частину. Ліворуч розміщено первинних акторів з ієрархією узагальнень: Студент і Викладач (co-instructor) успадковують прецеденти Користувача (реєстрація, вхід, вихід із системи, відновлення пароля, видалення облікового запису), Власник курсу (owner) успадковує прецеденти Викладача і додає керування курсом. Студент проходить тест за планом на день, практику за темою і пробний тест та переглядає власний прогрес; Викладач, зокрема, створює питання вручну (оновлено 25.11.2026: прецеденти «Пройти практику», «Пройти пробний тест», «Переглянути власний прогрес», «Вийти із системи», «Створити питання вручну»). Праворуч розміщено вторинних акторів — Поштовий сервіс (SMTP-провайдер) і Claude API, з якими взаємодіють прецеденти «Надіслати службовий лист» і «Поставити задачу генерації в чергу». Відношення «include» виносить спільну обов'язкову поведінку (службовий лист для реєстрації і відновлення пароля; завершення спроби з оновленням плану SM-2 для тесту за планом і пробного тесту; постановку задачі генерації), «extend» — умовну поведінку з точками розширення (продовження незавершеної спроби, завершення за таймером, фіксація виходу із застосунку в усіх режимах, повторний лист підтвердження, повторна генерація після збою). Практика за темою не включає оновлення SM-2 ([SRS-FUN-59](./srs.md#srs-fun-59)).
 
 ![Діаграма прецедентів системи Recall](assets/uml/recall-use-cases.png)
 
@@ -1027,7 +1056,7 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 
 | Крок | Дія актора | Реакція та відповідь системи |
 | --- | --- | --- |
-| 1 | Відкриває план на день | `GET /me/daily-plan`: JwtAuthMiddleware перевіряє access-токен; DailyPlanPrioritizer читає `review_states`, `control_events`, схвалені `questions` і питання попередньої спроби; PlanAllocator обчислює P, відбирає ≤ 15 тем і розподіляє ≤ 30 питань по 2…8 на тему (підрозділ 2.8.2) на дату Europe/Kyiv. Запису в БД немає; 200 — попередній перегляд тем і кількості питань |
+| 1 | Відкриває план на день | `GET /me/daily-plan`: JwtAuthMiddleware перевіряє access-токен; DailyPlanPrioritizer читає `review_states`, `control_events`, схвалені `questions` і питання попередньої спроби; PlanAllocator обчислює P, відбирає ≤ 8 тем і розподіляє ≤ 30 питань по 3…8 на тему (підрозділ 2.8.2) на дату Europe/Kyiv. Запису в БД немає; 200 — попередній перегляд тем і кількості питань |
 | 2 | Ознайомлюється з попередженням про фіксацію виходів із застосунку і знімків екрана ([SRS-FUN-18](./srs.md#srs-fun-18)) і починає спробу | `POST /attempts {mode: daily_plan}`, одна транзакція: прострочену незавершену спробу режиму завершено алгоритмом 2.8.1 зі статусом expired; план сформовано повторно; INSERT `attempts` (`in_progress`, `deadline_at := started_at + min(2 хв × n, 60 хв)`); INSERT `attempt_questions` з випадковим порядком питань і варіантів ([SRS-FUN-13](./srs.md#srs-fun-13)); COMMIT. 201 з Location, питаннями без ознаки правильної відповіді ([SRS-FUN-14](./srs.md#srs-fun-14)) і `deadlineAt`; клієнт веде зворотний відлік від `deadlineAt` з поправкою на заголовок Date |
 | 3 | Обирає варіант відповіді на питання (крок повторюється для кожного питання) | `POST /attempts/{attemptId}/answers`: перевірка власника спроби (чужа → 404, [SRS-FUN-54](./srs.md#srs-fun-54)), статусу і `deadline_at`, належності варіантів питанню; UPSERT `answers` за (attempt_id, question_id) із заміною `answer_options` і обчисленням `is_correct` на сервері ([SRS-FUN-16](./srs.md#srs-fun-16)); COMMIT; після COMMIT — подія прогресу (studentId, topicId, attemptId, correct, q, timestamp) у кімнату `course:{courseId}` курсу питання ([SRS-FUN-43](./srs.md#srs-fun-43)), доставка best-effort; 200 |
 | 4 | Завершує спробу | `POST /attempts/{attemptId}/completion`, транзакція алгоритму 2.8.1: `SELECT … FOR UPDATE` спроби (завершена → збережений результат без перерахунку); для кожної теми q за табл. А.1 [srs.md](./srs.md) (питання без відповіді — неправильні, [SRS-FUN-17](./srs.md#srs-fun-17)), `SELECT … FOR UPDATE` і UPSERT `review_states` за SM-2 (EF ≥ 1,30; при q < 3 EF не змінюється); `status := 'finished'` (`'expired'`, якщо `now > deadline_at`); COMMIT. 200 — результат за темами: `quality`, `ef`, `intervalDays`, `nextReview` |
@@ -1042,7 +1071,7 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 | AF-01C | 3 | Спробу завершено на іншому пристрої або варіант не належить питанню | 1) Завершена спроба → 409 `attempt-finished`: клієнт запитує `GET /attempts/{attemptId}` і показує результат. 2) Невідповідний варіант → 422 `option-not-in-question`: клієнт перезавантажує спробу | Крок 5 (п. 1); крок 3 (п. 2) |
 | AF-01D | 3 | `deadline_at` минув до завершення спроби студентом | 1) Клієнтський відлік досягає нуля: введення блокується, клієнт виконує крок 4; сервер завершує спробу зі статусом expired. 2) Якщо клієнт закрито, задача `maintenance` завершує спробу алгоритмом 2.8.1 не пізніше ніж через 1 хв ([SRS-FUN-15](./srs.md#srs-fun-15)) і публікує подію завершення. 3) Відповідь, надіслана після `deadline_at`, → 422 `attempt-expired` | Крок 5 |
 | AF-01E | 4 | Частина питань без відповіді | 1) Клієнт показує кількість питань без відповіді і попереджає, що вони зараховуються як неправильні. 2) Студент повертається до питань або підтверджує завершення | Крок 3 або крок 4 |
-| AF-01F | 3 | Студента вилучено з курсу або питання відхилено модератором під час спроби | 1) Склад спроби зафіксовано в `attempt_questions`: відповіді приймаються і враховуються в ReviewState студента. 2) Подія прогресу публікується в кімнату курсу без змін | Крок 3 |
+| AF-01F | 3 | Студента виключено з курсу, курс видалено або питання вилучено (retired) під час спроби | 1) Виключення учасника або видалення курсу в тій самій транзакції завершує незавершені спроби з питаннями курсу зі статусом expired без оновлення ReviewState ([SRS-FUN-66](./srs.md#srs-fun-66), [SRS-FUN-67](./srs.md#srs-fun-67)); наступна відповідь → 404, клієнт показує повідомлення про завершення спроби. 2) Вилучене питання залишається в складі спроби (`attempt_questions`), відповідь на нього приймається; за `voidAnswers` відповідь позначається `voided` | Завершення прецедента (1) або крок 3 (2) |
 
 Таблиця 2.20 – Потоки виключень UC-01
 
@@ -1086,7 +1115,7 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 | AF-02B | 1 | Добовий ліміт вартості з урахуванням резерву вичерпано | 1) Запис задачі не створюється; 429 `budget-exceeded` з Retry-After до 00:00 UTC. 2) Клієнт показує час відновлення за Europe/Kyiv | Завершення прецедента |
 | AF-02C | 1 | Матеріал не належить курсу або видалений; роль у курсі відкликано | 1) 404 `not-found` або 403 `forbidden`. 2) Клієнт оновлює список матеріалів або курсів | Завершення прецедента |
 | AF-02D | 4 | Задача в стані dead або всі чернетки відхилено модератором | 1) Викладач запускає генерацію повторно. 2) `generation_no` збільшується на 1, утворюється новий `idempotency_key` і нова задача ([SRS-NFR-REL-02](./srs.md#srs-nfr-rel-02)) | Крок 1 |
-| AF-02E | 2 | Файл лекції видалено, поки задача була в черзі | 1) Worker отримує порожній текст джерела → неповторювана помилка `source-empty`, стан dead без виклику Claude API. 2) Подія `generation.dead` ініціатору | Завершення прецедента |
+| AF-02E | 2 | Файл лекції відсутній у сховищі, поки задача була в черзі (видалення матеріалу з задачею генерації API відхиляє з кодом 409 `has-dependencies`, тому випадок можливий лише після втрати тому файлового сховища) | 1) Worker отримує порожній текст джерела → неповторювана помилка `source-empty`, стан dead без виклику Claude API. 2) Подія `generation.dead` ініціатору | Завершення прецедента |
 
 Таблиця 2.24 – Потоки виключень UC-02
 
@@ -1148,9 +1177,9 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 - первинні ключі — `uuid DEFAULT gen_random_uuid()`, крім таблиць зв'язку зі складеними ключами;
 - часові мітки — `timestamptz` (UTC), календарні дати контрольних заходів і повторень — `date`;
 - статуси, ролі й типи — ENUM-типи PostgreSQL (табл. 2.29), значення яких збігаються з enum у контракті API (підрозділ 2.5);
-- зовнішні ключі — `ON DELETE RESTRICT`, крім дочірніх записів складу (позначено CASCADE); облікові записи не видаляються фізично: видалення за [SRS-FUN-48](./srs.md#srs-fun-48) встановлює `deleted_at` і знеособлює `email` і `display_name`, а відповіді зберігаються для агрегатів курсу;
+- зовнішні ключі — `ON DELETE RESTRICT`, крім дочірніх записів складу (позначено CASCADE); облікові записи не видаляються фізично: видалення за [SRS-FUN-48](./srs.md#srs-fun-48) встановлює `deleted_at` і псевдонімізує `email` і `display_name`, а відповіді зберігаються для агрегатів курсу; так само схвалені питання не видаляються, а вилучаються статусом retired ([SRS-FUN-63](./srs.md#srs-fun-63)), теми архівуються (`archived_at`, [SRS-FUN-64](./srs.md#srs-fun-64)), курси позначаються `deleted_at` ([SRS-FUN-66](./srs.md#srs-fun-66));
 - складені зовнішні ключі з `course_id` унеможливлюють зв'язок об'єктів різних курсів (тема контрольного заходу, тема матеріалу, тема питання);
-- суми в USD — `numeric(10,4)`, коефіцієнт легкості — `numeric(3,2)`; типи з плаваючою комою не використовуються.
+- суми в USD — `numeric(10,4)`, коефіцієнт легкості — `numeric(4,2)`; типи з плаваючою комою не використовуються.
 
 Таблиця 2.29 – ENUM-типи схеми даних
 
@@ -1159,15 +1188,17 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 | course_role | owner, co_instructor, student | course_members.role, invite_codes.role |
 | control_event_type | current, module, credit, exam | control_events.type |
 | question_type | single, multi | questions.type, source_test_structure.question_type |
-| question_status | draft, approved, rejected | questions.status |
+| question_status | draft, approved, rejected, retired | questions.status |
 | question_source | lecture, source_test, manual | questions.source |
 | attempt_mode | daily_plan, practice, mock_test | attempts.mode |
 | attempt_status | in_progress, finished, expired | attempts.status |
 | attempt_event_type | app_background, app_foreground, screenshot, screen_recording | attempt_events.type |
 | generation_job_type | lecture_test, mock_questions | generation_jobs.type |
 | generation_job_status | queued, processing, done, failed, dead | generation_jobs.status |
-| audit_action | create, update, approve, reject, delete, upload, publish, role_change, revoke, confirm, password_reset, token_reuse | audit_log.action |
-| audit_entity | course, member, invite_code, topic, control_event, lecture_material, source_test, question, mock_test, mastery, user | audit_log.entity |
+| question_report_reason | wrong_answer, ambiguous, other | question_reports.reason |
+| question_report_status | open, resolved, rejected | question_reports.status |
+| audit_action | create, update, approve, reject, delete, upload, publish, role_change, revoke, confirm, password_reset, token_reuse, retire, archive, unarchive, transfer_ownership, leave, import, copy | audit_log.action |
+| audit_entity | course, member, invite_code, topic, control_event, lecture_material, source_test, question, mock_test, mastery, user, question_report | audit_log.entity |
 
 ```mermaid
 erDiagram
@@ -1190,6 +1221,9 @@ erDiagram
     source_tests ||--o{ mock_tests : "є зразком"
     topics ||--o{ questions : "містить"
     questions ||--|{ question_options : "має"
+    questions |o--o{ questions : "replaces_question_id"
+    questions ||--o{ question_reports : "має"
+    users ||--o{ question_reports : "повідомляє"
     generation_jobs ||--o{ questions : "створює"
     source_tests ||--o{ questions : "є джерелом"
     lecture_materials ||--o{ generation_jobs : "джерело"
@@ -1215,6 +1249,8 @@ erDiagram
         timestamptz email_verified_at "NULL"
         varchar display_name "VARCHAR(64)"
         varchar password_hash "Argon2id, PHC"
+        varchar terms_version "VARCHAR(16)"
+        timestamptz terms_accepted_at
         timestamptz created_at
         timestamptz updated_at
         timestamptz deleted_at "NULL"
@@ -1266,6 +1302,8 @@ erDiagram
         course_role role "CHECK <> owner"
         timestamptz expires_at
         timestamptz revoked_at "NULL"
+        timestamptz used_at "NULL, co_instructor"
+        uuid used_by FK "NULL"
         uuid created_by FK
         timestamptz created_at
     }
@@ -1274,6 +1312,7 @@ erDiagram
         uuid course_id FK
         varchar title "VARCHAR(200)"
         smallint position "UK з course_id"
+        timestamptz archived_at "NULL"
         timestamptz created_at
         timestamptz updated_at
     }
@@ -1347,6 +1386,7 @@ erDiagram
         uuid approved_by FK "NULL"
         timestamptz approved_at "NULL"
         uuid created_by FK "NULL"
+        uuid replaces_question_id FK "NULL"
         integer version "оптимістичне блокування"
         timestamptz created_at
         timestamptz updated_at
@@ -1368,6 +1408,8 @@ erDiagram
         timestamptz started_at
         timestamptz deadline_at
         timestamptz finished_at "NULL"
+        smallint exit_count ">= 0"
+        integer away_ms ">= 0"
     }
     attempt_questions {
         uuid attempt_id PK,FK
@@ -1380,6 +1422,7 @@ erDiagram
         uuid attempt_id FK "UK з question_id"
         uuid question_id FK
         boolean is_correct
+        boolean voided "DEFAULT false"
         timestamptz answered_at
     }
     answer_options {
@@ -1390,11 +1433,12 @@ erDiagram
     review_states {
         uuid user_id PK,FK
         uuid topic_id PK,FK
-        numeric ef "NUMERIC(3,2) >= 1.30"
-        integer interval_days ">= 0"
+        numeric ef "NUMERIC(4,2) >= 1.30"
+        integer interval_days "0..365"
         integer repetitions ">= 0"
         date next_review
         smallint last_quality "0..5"
+        date reviewed_on "дата оновлення SM-2"
         timestamptz updated_at
     }
     attempt_events {
@@ -1419,6 +1463,8 @@ erDiagram
         uuid lecture_material_id FK "NULL"
         uuid source_test_id FK "NULL"
         smallint generation_no ">= 1"
+        smallint question_count "NULL, 5..20"
+        smallint batch_no "NULL, >= 1"
         bytea idempotency_key UK "SHA-256"
         generation_job_status status
         smallint attempts_made "0..3"
@@ -1432,6 +1478,18 @@ erDiagram
         timestamptz created_at
         timestamptz started_at "NULL"
         timestamptz finished_at "NULL"
+    }
+    question_reports {
+        uuid id PK
+        uuid course_id FK
+        uuid question_id FK
+        uuid user_id FK
+        question_report_reason reason
+        varchar comment "NULL, VARCHAR(500)"
+        question_report_status status
+        uuid resolved_by FK "NULL"
+        timestamptz resolved_at "NULL"
+        timestamptz created_at
     }
     audit_log {
         uuid id PK
@@ -1458,7 +1516,8 @@ erDiagram
 | users | email_verified_at | timestamptz | NULL до підтвердження | Вхід до підтвердження → 403 |
 | users | display_name | varchar(64) | NOT NULL | Ім'я або псевдонім |
 | users | password_hash | varchar(255) | NOT NULL | Рядок PHC Argon2id з параметрами і сіллю ([SRS-NFR-SEC-03](./srs.md#srs-nfr-sec-03)) |
-| users | deleted_at | timestamptz | NULL | Мітка знеособлення ([SRS-FUN-48](./srs.md#srs-fun-48)) |
+| users | terms_version, terms_accepted_at | varchar(16), timestamptz | NOT NULL | Версія прийнятих умов використання і час прийняття ([SRS-FUN-82](./srs.md#srs-fun-82)) |
+| users | deleted_at | timestamptz | NULL | Мітка псевдонімізації ([SRS-FUN-48](./srs.md#srs-fun-48)) |
 | email_verification_tokens | user_id | uuid | FK → users, CASCADE | Власник токена підтвердження пошти ([SRS-FUN-01](./srs.md#srs-fun-01)) |
 | email_verification_tokens | token_hash | bytea | NOT NULL, UNIQUE, CHECK (octet_length = 32) | SHA-256 від одноразового токена посилання; сам токен не зберігається |
 | email_verification_tokens | expires_at, used_at | timestamptz | expires_at = created_at + 24 год; used_at NULL | Строк дії і час використання; повторне використання відхиляється; повторний лист анулює попередні токени користувача |
@@ -1472,14 +1531,16 @@ erDiagram
 | refresh_tokens | replaced_by | uuid | FK → refresh_tokens, NULL | Наступний токен після ротації |
 | courses | title | varchar(200) | NOT NULL | Назва дисципліни ([SRS-FUN-07](./srs.md#srs-fun-07)) |
 | courses | created_by | uuid | FK → users | Автор курсу (отримує роль owner) |
-| courses | deleted_at | timestamptz | NULL | Видалення курсу owner ([SRS-FUN-06](./srs.md#srs-fun-06)) |
+| courses | deleted_at | timestamptz | NULL | Видалення курсу owner ([SRS-FUN-06](./srs.md#srs-fun-06), [SRS-FUN-66](./srs.md#srs-fun-66)) |
 | course_members | course_id, user_id | uuid | PK; FK → courses, users | Членство |
 | course_members | role | course_role | NOT NULL; частковий UNIQUE (course_id) WHERE role = 'owner' | Роль у курсі, рівно один owner ([SRS-FUN-03](./srs.md#srs-fun-03)) |
 | invite_codes | code | char(8) | NOT NULL, UNIQUE, CHECK (code ~ '^[A-HJ-NP-Z2-9]{8}$') | Код без символів, що плутаються (I, O, 0, 1) |
 | invite_codes | role | course_role | NOT NULL, CHECK (role <> 'owner') | Роль, що призначається ([SRS-FUN-04](./srs.md#srs-fun-04)) |
-| invite_codes | expires_at, revoked_at | timestamptz | expires_at NOT NULL (за замовчуванням created_at + 7 днів); revoked_at NULL | Строк дії і відкликання ([SRS-FUN-05](./srs.md#srs-fun-05)) |
+| invite_codes | expires_at, revoked_at | timestamptz | expires_at NOT NULL (за замовчуванням created_at + 7 днів); CHECK (role <> 'co_instructor' OR expires_at <= created_at + interval '2 days'); revoked_at NULL | Строк дії і відкликання ([SRS-FUN-04](./srs.md#srs-fun-04), [SRS-FUN-05](./srs.md#srs-fun-05)) |
+| invite_codes | used_at, used_by | timestamptz, uuid | NULL; FK used_by → users; CHECK (role = 'co_instructor' OR used_at IS NULL) | Одноразовість коду co_instructor: приєднання встановлює used_at в одній транзакції з членством |
 | topics | course_id, position | uuid, smallint | FK → courses; UNIQUE (course_id, position); UNIQUE (id, course_id) | Упорядкований перелік тем |
-| control_events | type, event_date | control_event_type, date | NOT NULL; UNIQUE (id, course_id) | Тип і дата контрольного заходу ([SRS-FUN-08](./srs.md#srs-fun-08)) |
+| topics | archived_at | timestamptz | NULL | Архівація теми ([SRS-FUN-64](./srs.md#srs-fun-64)) |
+| control_events | type, title, event_date | control_event_type, varchar(200), date | NOT NULL; UNIQUE (id, course_id) | Тип, назва і дата контрольного заходу ([SRS-FUN-08](./srs.md#srs-fun-08)); курс завершений, якщо має заходи і max(event_date) < today ([SRS-FUN-58](./srs.md#srs-fun-58)) |
 | control_event_topics | control_event_id, topic_id, course_id | uuid | PK (control_event_id, topic_id); FK (control_event_id, course_id) → control_events, FK (topic_id, course_id) → topics, CASCADE | Теми заходу лише того самого курсу |
 | lecture_materials | topic_id, course_id | uuid | FK (topic_id, course_id) → topics | Прив'язка до теми ([SRS-FUN-09](./srs.md#srs-fun-09)) |
 | lecture_materials | storage_key | varchar(128) | NOT NULL, UNIQUE | Ключ файлу в File Storage; оригінальна назва файлу в шляху не використовується |
@@ -1494,36 +1555,44 @@ erDiagram
 | mock_tests | control_event_id | uuid | FK → control_events, UNIQUE | Один опублікований пробний тест на захід ([SRS-FUN-35](./srs.md#srs-fun-35)) |
 | mock_tests | source_test_id, published_by, published_at | uuid, uuid, timestamptz | NOT NULL | Зразок, автор і час публікації |
 | questions | course_id, topic_id | uuid | FK (topic_id, course_id) → topics | Тема питання ([SRS-FUN-33](./srs.md#srs-fun-33)) |
-| questions | type, status, source | question_type, question_status, question_source | NOT NULL; status DEFAULT 'draft' | Тип, життєвий цикл модерації, походження |
+| questions | type, status, source | question_type, question_status, question_source | NOT NULL; status DEFAULT 'draft'; CHECK (source <> 'manual' OR (created_by IS NOT NULL AND generation_job_id IS NULL)) | Тип, життєвий цикл модерації, походження; ручне питання створюється одразу зі статусом approved ([SRS-FUN-56](./srs.md#srs-fun-56)) |
 | questions | stem, explanation | text | stem NOT NULL, CHECK (char_length BETWEEN 1 AND 2000); explanation NULL, ≤ 2000 | Формулювання і пояснення |
 | questions | generation_job_id, position | uuid, smallint | FK → generation_jobs NULL; UNIQUE (generation_job_id, position) | Захист від дублікатів чернеток при повторній обробці задачі (ADR-001) |
 | questions | source_test_id | uuid | FK → source_tests NULL; CHECK ((source = 'source_test') = (source_test_id IS NOT NULL)) | Зразок, за яким згенеровано тренувальне питання |
 | questions | reject_reason | varchar(500) | CHECK ((status = 'rejected') = (reject_reason IS NOT NULL)) | Причина відхилення |
-| questions | approved_by, approved_at | uuid, timestamptz | CHECK ((status = 'approved') = (approved_by IS NOT NULL AND approved_at IS NOT NULL)) | Хто і коли схвалив ([SRS-FUN-28](./srs.md#srs-fun-28)) |
-| questions | version | integer | NOT NULL DEFAULT 1 | Оптимістичне блокування: UPDATE … WHERE version = :v, інакше 409 |
+| questions | approved_by, approved_at | uuid, timestamptz | CHECK ((status IN ('approved', 'retired')) = (approved_by IS NOT NULL AND approved_at IS NOT NULL)) | Хто і коли схвалив ([SRS-FUN-28](./srs.md#srs-fun-28)); вилучене питання зберігає ці поля |
+| questions | replaces_question_id | uuid | FK → questions NULL | Питання, яке замінює нове питання після вилучення ([SRS-FUN-63](./srs.md#srs-fun-63)) |
+| questions | version | integer | NOT NULL DEFAULT 1 | Оптимістичне блокування: UPDATE … WHERE version = :v, інакше 409; редагування текстових полів схваленого питання збільшує version ([SRS-FUN-63](./srs.md#srs-fun-63)) |
 | question_options | question_id, position | uuid, smallint | FK → questions CASCADE; UNIQUE (question_id, position); UNIQUE (question_id, id); CHECK (position BETWEEN 1 AND 8) | Варіант відповіді |
 | question_options | is_correct | boolean | NOT NULL | Ознака правильності; не передається студенту ([SRS-FUN-14](./srs.md#srs-fun-14)) |
 | attempts | user_id | uuid | FK → users | Власник спроби ([SRS-FUN-54](./srs.md#srs-fun-54)) |
 | attempts | course_id, mode, control_event_id | uuid, attempt_mode, uuid | CHECK ((mode = 'daily_plan') = (course_id IS NULL)); CHECK ((mode = 'mock_test') = (control_event_id IS NOT NULL)) | План на день охоплює кілька курсів; пробний тест прив'язано до заходу |
 | attempts | status, started_at, deadline_at, finished_at | attempt_status, timestamptz | CHECK (deadline_at > started_at); CHECK ((status = 'in_progress') = (finished_at IS NULL)) | Серверний таймер: `deadline_at := started_at + time_limit_minutes` зразка для mock_test, `started_at + min(2 хв × кількість питань, 60 хв)` для daily_plan і practice ([SRS-FUN-15](./srs.md#srs-fun-15)) |
+| attempts | exit_count, away_ms | smallint, integer | NOT NULL DEFAULT 0; CHECK (>= 0) | Агрегат антисписування: для daily_plan і practice — накопичувальні значення клієнта (UPDATE … SET exit_count = greatest(exit_count, :v)), для mock_test — обчислюється з attempt_events ([SRS-FUN-39](./srs.md#srs-fun-39)) |
 | attempt_questions | attempt_id, question_id | uuid | PK; FK → attempts CASCADE, questions | Питання, видані в спробі |
 | attempt_questions | position, option_order | smallint, smallint[] | UNIQUE (attempt_id, position); option_order NOT NULL | Збережений рандомізований порядок питань і варіантів ([SRS-FUN-13](./srs.md#srs-fun-13)) |
 | answers | attempt_id, question_id | uuid | FK (attempt_id, question_id) → attempt_questions; UNIQUE (attempt_id, question_id); UNIQUE (id, question_id) | Ідемпотентна відповідь ([SRS-FUN-16](./srs.md#srs-fun-16)) |
 | answers | is_correct, answered_at | boolean, timestamptz | NOT NULL | Результат перевірки на сервері |
+| answers | voided | boolean | NOT NULL DEFAULT false | Відповідь на вилучене помилкове питання не враховується в засвоєнні ([SRS-FUN-63](./srs.md#srs-fun-63)) |
 | answer_options | answer_id, question_id, option_id | uuid | PK (answer_id, option_id); FK (answer_id, question_id) → answers (id, question_id) CASCADE; FK (question_id, option_id) → question_options (question_id, id) | Обраний варіант належить питанню відповіді |
 | review_states | user_id, topic_id | uuid | PK; FK → users, topics | Стан SM-2 «студент × тема» ([SRS-FUN-19](./srs.md#srs-fun-19)) |
-| review_states | ef | numeric(3,2) | NOT NULL DEFAULT 2.50, CHECK (ef >= 1.30) | Коефіцієнт легкості |
-| review_states | interval_days, repetitions | integer | NOT NULL, CHECK (>= 0) | Інтервал і кількість успішних повторень |
+| review_states | ef | numeric(4,2) | NOT NULL DEFAULT 2.50, CHECK (ef >= 1.30) | Коефіцієнт легкості; за щоденного оновлення і межі інтервалу значення 99,99 недосяжне |
+| review_states | interval_days, repetitions | integer | NOT NULL; CHECK (interval_days BETWEEN 0 AND 365); CHECK (repetitions >= 0) | Інтервал (не більше 365 днів) і кількість успішних повторень |
+| review_states | reviewed_on | date | NOT NULL | Дата останнього оновлення SM-2 (Europe/Kyiv): не більше одного оновлення теми на добу ([SRS-FUN-19](./srs.md#srs-fun-19)) |
 | review_states | next_review, last_quality | date, smallint | next_review NOT NULL; CHECK (last_quality BETWEEN 0 AND 5) | Дата повторення і останнє q (табл. А.1) |
 | attempt_events | attempt_id, client_event_id | uuid | FK → attempts CASCADE; UNIQUE (attempt_id, client_event_id) | Подія антисписування; повторна доставка з буфера клієнта не створює дубліката ([SRS-FUN-38](./srs.md#srs-fun-38)) |
 | attempt_events | type, occurred_at, duration_ms | attempt_event_type, timestamptz, integer | duration_ms NULL, CHECK (duration_ms BETWEEN 0 AND 86400000) | Тип, час на пристрої, тривалість поза тестом ([SRS-FUN-37](./srs.md#srs-fun-37)); видалення через 90 днів ([SRS-FUN-49](./srs.md#srs-fun-49)) |
-| mastery_confirmations | user_id, topic_id, confirmed_by, confirmed_at | uuid, uuid, uuid, timestamptz | PK (user_id, topic_id); FK → users, topics | Підтвердження засвоєння ([SRS-FUN-47](./srs.md#srs-fun-47)) |
+| mastery_confirmations | user_id, topic_id, confirmed_by, confirmed_at | uuid, uuid, uuid, timestamptz | PK (user_id, topic_id); FK → users, topics | Підтвердження засвоєння ([SRS-FUN-47](./srs.md#srs-fun-47)); відкликання видаляє рядок із записом `revoke` у журналі дій ([SRS-FUN-68](./srs.md#srs-fun-68)) |
 | generation_jobs | course_id, requested_by | uuid | FK → courses, users | Курс і ініціатор: доступ до стану ([SRS-FUN-52](./srs.md#srs-fun-52)) і персональна кімната події ([SRS-FUN-30](./srs.md#srs-fun-30)) |
 | generation_jobs | type, lecture_material_id, source_test_id | generation_job_type, uuid, uuid | FK NULL; CHECK ((type = 'lecture_test' AND lecture_material_id IS NOT NULL AND source_test_id IS NULL) OR (type = 'mock_questions' AND source_test_id IS NOT NULL AND lecture_material_id IS NULL)) | Джерело задачі з цілісністю посилань |
-| generation_jobs | generation_no, idempotency_key | smallint, bytea | CHECK (generation_no >= 1); idempotency_key NOT NULL, UNIQUE, CHECK (octet_length = 32) | idempotency_key := SHA-256(type, source_id, content_sha256, generation_no) ([SRS-NFR-REL-02](./srs.md#srs-nfr-rel-02)) |
+| generation_jobs | generation_no, idempotency_key | smallint, bytea | CHECK (generation_no >= 1); idempotency_key NOT NULL, UNIQUE, CHECK (octet_length = 32) | idempotency_key := SHA-256(type, source_id, content_sha256, generation_no, batch_no) ([SRS-NFR-REL-02](./srs.md#srs-nfr-rel-02)) |
+| generation_jobs | question_count, batch_no | smallint | CHECK ((type = 'lecture_test') = (question_count IS NOT NULL)); CHECK (question_count BETWEEN 5 AND 20); CHECK ((type = 'mock_questions') = (batch_no IS NOT NULL)); CHECK (batch_no >= 1) | Кількість питань генерації за лекцією ([SRS-FUN-22](./srs.md#srs-fun-22)); номер партії з 5 питань зразка ([SRS-FUN-31](./srs.md#srs-fun-31)) |
 | generation_jobs | status, attempts_made, error | generation_job_status, smallint, varchar(1000) | status DEFAULT 'queued'; CHECK (attempts_made BETWEEN 0 AND 3) | Стан задачі; dead — після третьої невдалої спроби ([SRS-NFR-ASYNC-03](./srs.md#srs-nfr-async-03)) |
 | generation_jobs | model, tokens_in, tokens_out, cost_usd | varchar(64), integer, integer, numeric(10,4) | CHECK (>= 0); DEFAULT 0 | Облік викликів Claude API ([SRS-NFR-COST-01](./srs.md#srs-nfr-cost-01)) |
 | generation_jobs | drafts_count, started_at, finished_at | smallint, timestamptz | CHECK (drafts_count >= 0); NULL | Результат і тривалість ([SRS-NFR-ASYNC-02](./srs.md#srs-nfr-async-02)) |
+| question_reports | course_id, question_id, user_id | uuid | FK → courses, questions, users; частковий UNIQUE (question_id, user_id) WHERE status = 'open' | Повідомлення студента про помилку в питанні ([SRS-FUN-77](./srs.md#srs-fun-77)) |
+| question_reports | reason, comment, status | question_report_reason, varchar(500), question_report_status | reason, status NOT NULL; status DEFAULT 'open'; comment NULL | Категорія, коментар і стан розгляду |
+| question_reports | resolved_by, resolved_at | uuid, timestamptz | FK → users NULL; CHECK ((status = 'open') = (resolved_at IS NULL)) | Хто і коли закрив повідомлення |
 | audit_log | actor_id, action, entity, entity_id, at | uuid, audit_action, audit_entity, uuid, timestamptz | NOT NULL; FK actor_id → users | Журнал дій ([SRS-FUN-12](./srs.md#srs-fun-12)); лише INSERT |
 | audit_log | meta | jsonb | NULL, CHECK (jsonb_typeof(meta) = 'object') | Додаткові атрибути дії без персональних даних |
 
@@ -1551,15 +1620,17 @@ erDiagram
 | questions_course_draft_idx | questions (course_id, created_at) WHERE status = 'draft' | Частковий | Черга модерації з пагінацією | [SRS-FUN-28](./srs.md#srs-fun-28) |
 | questions_job_position_key | questions (generation_job_id, position) | UNIQUE | Захист від дублікатів чернеток | [SRS-NFR-REL-02](./srs.md#srs-nfr-rel-02) |
 | attempts_user_started_idx | attempts (user_id, started_at DESC) | — | Історія спроб і попередня спроба студента | [SRS-FUN-50](./srs.md#srs-fun-50), [SRS-FUN-54](./srs.md#srs-fun-54) |
-| attempts_in_progress_deadline_idx | attempts (deadline_at) WHERE status = 'in_progress' | Частковий | Завершення прострочених спроб задачею maintenance (підрозділ 2.3.2) | [SRS-FUN-15](./srs.md#srs-fun-15) |
+| attempts_in_progress_deadline_idx | attempts (deadline_at) WHERE status = 'in_progress' | Частковий | Завершення прострочених спроб задачею maintenance (підрозділ 2.3.2); відбір незавершених спроб для знімка live-моніторингу, видалення курсу і виключення учасника (мала множина рядків) | [SRS-FUN-15](./srs.md#srs-fun-15), [SRS-FUN-66](./srs.md#srs-fun-66), [SRS-FUN-67](./srs.md#srs-fun-67), [SRS-FUN-71](./srs.md#srs-fun-71) |
 | attempts_one_in_progress_uq | attempts (user_id, mode) WHERE status = 'in_progress' | Унікальний частковий | Не більше однієї незавершеної спроби режиму на студента: другий одночасний `POST /attempts` отримує порушення унікальності → 409 `attempt-in-progress` | [SRS-FUN-15](./srs.md#srs-fun-15) |
 | answers_attempt_question_key | answers (attempt_id, question_id) | UNIQUE | Ідемпотентна фіксація відповіді | [SRS-FUN-16](./srs.md#srs-fun-16) |
-| answers_question_idx | answers (question_id) | — | Засвоєння «студент × тема», питання з неправильними відповідями | [SRS-FUN-46](./srs.md#srs-fun-46), [SRS-FUN-50](./srs.md#srs-fun-50) |
+| answers_question_idx | answers (question_id, answered_at DESC) WHERE NOT voided | Частковий | Засвоєння «студент × тема» за останніми 10 відповідями, питання з неправильними відповідями | [SRS-FUN-46](./srs.md#srs-fun-46), [SRS-FUN-50](./srs.md#srs-fun-50) |
 | review_states_user_next_idx | review_states (user_id, next_review) | — | Відбір тем-кандидатів плану на день | [SRS-FUN-20](./srs.md#srs-fun-20), [SRS-NFR-PERF-01](./srs.md#srs-nfr-perf-01) |
 | attempt_events_attempt_time_idx | attempt_events (attempt_id, occurred_at) | — | Лічильник виходів і час поза тестом | [SRS-FUN-39](./srs.md#srs-fun-39) |
 | attempt_events_client_key | attempt_events (attempt_id, client_event_id) | UNIQUE | Дедуплікація подій з буфера клієнта | [SRS-FUN-38](./srs.md#srs-fun-38) |
 | generation_jobs_idempotency_key | generation_jobs (idempotency_key) | UNIQUE | Ідемпотентна постановка задачі | [SRS-FUN-22](./srs.md#srs-fun-22), [SRS-NFR-REL-02](./srs.md#srs-nfr-rel-02) |
 | generation_jobs_created_idx | generation_jobs (created_at) INCLUDE (cost_usd) | Покривний | Сума вартості за поточну добу UTC і резерв задач у станах queued, processing (BudgetGuard) | [SRS-NFR-COST-02](./srs.md#srs-nfr-cost-02) |
+| generation_jobs_course_created_idx | generation_jobs (course_id, created_at DESC) INCLUDE (cost_usd, status) | Покривний | Квота курсу BudgetGuard і перелік задач курсу | [SRS-NFR-COST-02](./srs.md#srs-nfr-cost-02), [SRS-FUN-73](./srs.md#srs-fun-73) |
+| question_reports_course_open_idx | question_reports (course_id, created_at) WHERE status = 'open' | Частковий | Перелік відкритих повідомлень курсу | [SRS-FUN-77](./srs.md#srs-fun-77) |
 | audit_log_at_brin | audit_log (at) | BRIN | Вибірка журналу за періодом у таблиці лише з INSERT | [SRS-FUN-12](./srs.md#srs-fun-12) |
 | audit_log_entity_idx | audit_log (entity, entity_id, at DESC) | — | Історія дій з об'єктом | [SRS-FUN-12](./srs.md#srs-fun-12) |
 
@@ -1567,7 +1638,7 @@ erDiagram
 
 ## 2.8. Моделювання логіки критичних вузлів системи
 
-Формалізовано три алгоритми, від яких залежать коректність навчальної моделі і вартість експлуатації: оновлення стану SM-2 після завершення спроби (компонент SM2Calculator, підрозділ 2.3), формування персонального плану на день (DailyPlanPrioritizer) і обробка задачі генерації worker-процесом (Generation Worker, ADR-001). Протокол нормоконтролю алгоритмів — [17-AI Insights.md](./17-AI%20Insights.md), Запис 19.
+Формалізовано три алгоритми, від яких залежать коректність навчальної моделі і вартість експлуатації: оновлення стану SM-2 після завершення спроби (компоненти QualityScorer і SM2Scheduler, підрозділ 2.3), формування персонального плану на день (DailyPlanPrioritizer) і обробка задачі генерації worker-процесом (Generation Worker, ADR-001). Протокол нормоконтролю алгоритмів — [17-AI Insights.md](./17-AI%20Insights.md), Запис 19.
 
 Правила запису: `:=` — присвоювання; `=`, `≠`, `<`, `≤`, `>`, `≥` — порівняння; складені умови поєднуються операторами AND, OR, NOT; елементи колекцій позначаються індексами `T[i]`, `Cand[j]`, `Items[i]`; `|X|` — потужність множини або довжина рядка; `⌈x⌉` — округлення вгору; NULL — відсутнє значення. Поточна дата `today := Date(now, Europe/Kyiv)`. Блок-схеми виконано кодом Mermaid.js (`flowchart TD`) з позначеннями блоків за ДСТУ 19.701 (табл. 2.32).
 
@@ -1584,27 +1655,32 @@ erDiagram
 
 ### 2.8.1. Оновлення стану SM-2 після завершення спроби
 
-Вхідні дані: `attemptId`, `userId` (з access-токена), `now`. Вихідні дані: `Result[1…n]` — для кожної теми спроби `(topicId, correct, total, q, ef, interval, repetitions, next_review)`. Вимоги: [SRS-FUN-17](./srs.md#srs-fun-17), [SRS-FUN-19](./srs.md#srs-fun-19), [SRS-FUN-54](./srs.md#srs-fun-54), [SRS-NFR-REL-01](./srs.md#srs-nfr-rel-01).
+Вхідні дані: `attemptId`, `userId` (з access-токена), `now`, причина завершення `cause ∈ {'user', 'timer', 'removal'}` (`'removal'` — виключення учасника або видалення курсу). Вихідні дані: `Result[1…n]` — для кожної теми спроби `(topicId, correct, total, q, updated, ef, interval, repetitions, next_review)`. Вимоги: [SRS-FUN-17](./srs.md#srs-fun-17), [SRS-FUN-19](./srs.md#srs-fun-19), [SRS-FUN-54](./srs.md#srs-fun-54), [SRS-FUN-66](./srs.md#srs-fun-66), [SRS-FUN-67](./srs.md#srs-fun-67), [SRS-NFR-REL-01](./srs.md#srs-nfr-rel-01).
 
 1. `BEGIN`; `A := SELECT … FROM attempts WHERE id = attemptId AND user_id = userId FOR UPDATE`.
 2. Якщо `A = NULL` — `ROLLBACK`, відповідь 404; кінець.
 3. Якщо `A.status ≠ 'in_progress'` — `ROLLBACK`, відповідь — збережений `Result` (повторне завершення не змінює ReviewState); кінець.
 4. `today := Date(now, Europe/Kyiv)`; `T := {q.topic_id : q ∈ questions ⋈ attempt_questions(A)}`; `n := |T|`. Якщо `n = 0` — `ROLLBACK`, відповідь 500 (порушення інваріанта «спроба містить ≥ 1 питання»); кінець.
-5. Для `i := 1, …, n`:
-   1. `Q[i] := attempt_questions(A) ⋈ questions LEFT JOIN answers ON (attempt_id, question_id)`, відібрані за `topic_id = T[i]`; `total := |Q[i]|`; `correct := |{x ∈ Q[i] : Coalesce(x.is_correct, FALSE) = TRUE}|` (питання без відповіді — неправильні); `p := correct / total` (`total ≥ 1` за побудовою `T`).
-   2. `q := Quality(p)` за табл. А.1: `p ≥ 0,9 → 5`; `0,75 ≤ p < 0,9 → 4`; `0,6 ≤ p < 0,75 → 3`; `0,4 ≤ p < 0,6 → 2`; `0 < p < 0,4 → 1`; `p = 0 → 0`.
-   3. `R := SELECT … FROM review_states WHERE user_id = userId AND topic_id = T[i] FOR UPDATE`; якщо `R = NULL` — `R.ef := 2,50`, `R.interval_days := 0`, `R.repetitions := 0`.
-   4. Якщо `q ≥ 3`: `R.interval_days := 1` при `R.repetitions = 0`; `R.interval_days := 6` при `R.repetitions = 1`; інакше `R.interval_days := ⌈R.interval_days × R.ef⌉` (EF до оновлення). Далі `R.repetitions := R.repetitions + 1`; `R.ef := Round(R.ef + 0,1 − (5 − q) × (0,08 + (5 − q) × 0,02), 2)`; якщо `R.ef < 1,30` — `R.ef := 1,30`.
-   5. Якщо `q < 3`: `R.repetitions := 0`; `R.interval_days := 1`; `R.ef` не змінюється.
-   6. `R.next_review := today + R.interval_days`; `R.last_quality := q`; `UPSERT review_states`; `Result[i] := (T[i], correct, total, q, R.ef, R.interval_days, R.repetitions, R.next_review)`.
-6. Якщо `now ≤ A.deadline_at` — `A.status := 'finished'`, інакше `A.status := 'expired'`; `A.finished_at := now`; `COMMIT`.
-7. Якщо `COMMIT` завершився помилкою (PostgreSQL недоступний, конфлікт серіалізації) — відповідь 503 з `Retry-After`; стан не змінено. Інакше — відповідь 200 з `Result`; кінець.
+5. `Upd := (A.mode ∈ {'daily_plan', 'mock_test'}) AND (cause ≠ 'removal')`.
+6. Для `i := 1, …, n`:
+   1. `Q[i] := attempt_questions(A) ⋈ questions LEFT JOIN answers ON (attempt_id, question_id)`, відібрані за `topic_id = T[i]`; `total := |Q[i]|`; `correct := |{x ∈ Q[i] : Coalesce(x.is_correct, FALSE) = TRUE}|` (питання без відповіді — неправильні).
+   2. `q := Quality(correct, total)`: якщо `total ≥ 3` — за табл. А.1 для `p := correct / total` (`p ≥ 0,9 → 5`; `0,75 ≤ p < 0,9 → 4`; `0,6 ≤ p < 0,75 → 3`; `0,4 ≤ p < 0,6 → 2`; `0 < p < 0,4 → 1`; `p = 0 → 0`); якщо `total = 2` — `correct = 0 → 0`, `1 → 3`, `2 → 5`; якщо `total = 1` — `correct = 0 → 0`, `1 → 4` ([SRS-FUN-17](./srs.md#srs-fun-17)).
+   3. `R := SELECT … FROM review_states WHERE user_id = userId AND topic_id = T[i] FOR UPDATE`.
+   4. Якщо `NOT Upd OR (R ≠ NULL AND R.reviewed_on = today)` — `Result[i] := (T[i], correct, total, q, FALSE, R)` (`R` може бути NULL), перехід до наступного `i`.
+   5. Якщо `R = NULL` — `R.ef := 2,50`, `R.interval_days := 0`, `R.repetitions := 0`.
+   6. Якщо `q ≥ 3`: `R.interval_days := 1` при `R.repetitions = 0`; `R.interval_days := 6` при `R.repetitions = 1`; інакше `R.interval_days := min(365, ⌈R.interval_days × R.ef⌉)` (EF до оновлення). Далі `R.repetitions := R.repetitions + 1`; `R.ef := Round(R.ef + 0,1 − (5 − q) × (0,08 + (5 − q) × 0,02), 2)`; якщо `R.ef < 1,30` — `R.ef := 1,30`.
+   7. Якщо `q < 3`: `R.repetitions := 0`; `R.interval_days := 1`; `R.ef` не змінюється.
+   8. `R.next_review := today + R.interval_days`; `R.last_quality := q`; `R.reviewed_on := today`; `UPSERT review_states`; `Result[i] := (T[i], correct, total, q, TRUE, R)`.
+7. Якщо `now ≤ A.deadline_at AND cause = 'user'` — `A.status := 'finished'`, інакше `A.status := 'expired'`; `A.finished_at := now`; `COMMIT`.
+8. Якщо `COMMIT` завершився помилкою (PostgreSQL недоступний, конфлікт серіалізації) — відповідь 503 з `Retry-After`; стан не змінено. Інакше — відповідь 200 з `Result`; кінець.
 
-Цикл кроку 5 обмежено `n ≤ 100` (кількість питань спроби). Той самий алгоритм виконує задача maintenance для спроб з `deadline_at < now` (підрозділ 2.3.2): `userId := A.user_id`, крок 6 встановлює `A.status := 'expired'`. Блокування рядка спроби `FOR UPDATE` і перевірка статусу на кроці 3 гарантують одне оновлення ReviewState на спробу за паралельних запитів завершення.
+Цикл кроку 6 обмежено `n ≤ 100` (кількість питань спроби). Той самий алгоритм виконує задача maintenance для спроб з `deadline_at < now` (підрозділ 2.3.2, `cause := 'timer'`), а CourseService під час виключення учасника і видалення курсу — у своїй транзакції з `cause := 'removal'`; в обох випадках `userId := A.user_id`. Блокування рядка спроби `FOR UPDATE` і перевірка статусу на кроці 3 гарантують одне оновлення ReviewState на спробу за паралельних запитів завершення, а умова `R.reviewed_on = today` на кроці 6.4 — не більше одного оновлення теми на добу, тому послідовні спроби одного вечора не множать інтервал (тест-кейс С-1 VER-11). Межа 365 днів і тип `numeric(4,2)` виключають переповнення `integer` і `numeric` за будь-якої кількості оновлень.
+
+Обмеження оцінки якості: за 3 питань теми досяжні лише `q ∈ {0, 1, 3, 5}`, `q = 4` потребує щонайменше 4 питань, а обидва значення 3 і 4 — щонайменше 5. План на день видає темі не менше 3 питань (підрозділ 2.8.2), тому на практиці SM-2 частіше отримує крайні оцінки, ніж в оригінальному описі алгоритму з самооцінкою відповіді; це обмеження враховується під час інтерпретації результатів апробації.
 
 ```mermaid
 flowchart TD
-    s(["Початок"]) --> in[/"attemptId, userId, now"/]
+    s(["Початок"]) --> in[/"attemptId, userId, now, cause"/]
     in --> lockA["BEGIN<br/>A := SELECT attempts WHERE id = attemptId<br/>AND user_id = userId FOR UPDATE"]
     lockA --> c1{"A = NULL"}
     c1 -- так --> o404[/"ROLLBACK; відповідь 404"/] --> f(["Кінець"])
@@ -1613,11 +1689,14 @@ flowchart TD
     c2 -- ні --> init["today := Date(now, Europe/Kyiv)<br/>T := теми питань спроби A; n := |T|"]
     init --> c0{"n = 0"}
     c0 -- так --> o500[/"ROLLBACK; відповідь 500"/] --> f
-    c0 -- ні --> loop{{"i := 1, …, n"}}
-    loop -- "i ≤ n" --> cnt["Q[i] := питання спроби теми T[i] LEFT JOIN answers<br/>total := |Q[i]|; correct := |{x ∈ Q[i] : Coalesce(x.is_correct, FALSE) = TRUE}|<br/>p := correct / total"]
-    cnt --> qf[["q := Quality(p) за табл. А.1"]]
+    c0 -- ні --> upd0["Upd := (A.mode ∈ {'daily_plan', 'mock_test'})<br/>AND (cause ≠ 'removal')"]
+    upd0 --> loop{{"i := 1, …, n"}}
+    loop -- "i ≤ n" --> cnt["Q[i] := питання спроби теми T[i] LEFT JOIN answers<br/>total := |Q[i]|; correct := |{x ∈ Q[i] : Coalesce(x.is_correct, FALSE) = TRUE}|"]
+    cnt --> qf[["q := Quality(correct, total):<br/>табл. А.1 при total ≥ 3, таблиця малих n при total ≤ 2"]]
     qf --> rs["R := SELECT review_states<br/>WHERE user_id = userId AND topic_id = T[i] FOR UPDATE"]
-    rs --> c3{"R = NULL"}
+    rs --> cskip{"NOT Upd OR<br/>(R ≠ NULL AND R.reviewed_on = today)"}
+    cskip -- так --> skip["Result[i] := (T[i], correct, total, q, FALSE, R)"] -- "i := i + 1" --> loop
+    cskip -- ні --> c3{"R = NULL"}
     c3 -- так --> rinit["R.ef := 2,50; R.interval_days := 0; R.repetitions := 0"] --> c4
     c3 -- ні --> c4{"q ≥ 3"}
     c4 -- ні --> lapse["R.repetitions := 0; R.interval_days := 1"] --> nr
@@ -1625,12 +1704,12 @@ flowchart TD
     c5 -- так --> i1["R.interval_days := 1"] --> upd
     c5 -- ні --> c6{"R.repetitions = 1"}
     c6 -- так --> i6["R.interval_days := 6"] --> upd
-    c6 -- ні --> imul["R.interval_days := ⌈R.interval_days × R.ef⌉"] --> upd
+    c6 -- ні --> imul["R.interval_days := min(365, ⌈R.interval_days × R.ef⌉)"] --> upd
     upd["R.repetitions := R.repetitions + 1<br/>R.ef := Round(R.ef + 0,1 − (5 − q) × (0,08 + (5 − q) × 0,02), 2)"] --> c7{"R.ef #lt; 1,30"}
     c7 -- так --> efmin["R.ef := 1,30"] --> nr
-    c7 -- ні --> nr["R.next_review := today + R.interval_days; R.last_quality := q<br/>UPSERT review_states; Result[i] := (T[i], correct, total, q, R)"]
+    c7 -- ні --> nr["R.next_review := today + R.interval_days; R.last_quality := q<br/>R.reviewed_on := today; UPSERT review_states<br/>Result[i] := (T[i], correct, total, q, TRUE, R)"]
     nr -- "i := i + 1" --> loop
-    loop -- "цикл завершено" --> c8{"now ≤ A.deadline_at"}
+    loop -- "цикл завершено" --> c8{"now ≤ A.deadline_at AND cause = 'user'"}
     c8 -- так --> stF["A.status := 'finished'"] --> commit
     c8 -- ні --> stE["A.status := 'expired'"] --> commit
     commit["A.finished_at := now; COMMIT"] --> c9{"COMMIT = OK"}
@@ -1642,69 +1721,91 @@ flowchart TD
 
 ### 2.8.2. Формування персонального плану на день
 
-Вхідні дані: `userId`, `now`; параметри `Limit := 30`, `Qmin := 2`, `Qmax := 8`, `Kmax := ⌊Limit / Qmin⌋ = 15`. Вихідні дані: `Plan[1…k]` — для кожної теми перелік питань — і `TotalQ`. Вимоги: [SRS-FUN-20](./srs.md#srs-fun-20), [SRS-FUN-21](./srs.md#srs-fun-21), [SRS-FUN-29](./srs.md#srs-fun-29), [SRS-FUN-50](./srs.md#srs-fun-50).
+Вхідні дані: `userId`, `now`; параметри `Limit := 30`, `Qmin := 3`, `Qmax := 8`, `Kmax := 8` (`Qmin × Kmax = 24 < Limit`, тому пропорційний розподіл не вироджується), `KmaxM := 2` — тем підтримки, `NewMax := 3` — нових тем. Вихідні дані: стан плану `State ∈ {'ready', 'completed', 'empty'}`, причина `Reason` для порожнього плану, `Plan[1…k]` — для кожної теми перелік питань — і `TotalQ`. Вимоги: [SRS-FUN-20](./srs.md#srs-fun-20), [SRS-FUN-21](./srs.md#srs-fun-21), [SRS-FUN-29](./srs.md#srs-fun-29), [SRS-FUN-36](./srs.md#srs-fun-36), [SRS-FUN-46](./srs.md#srs-fun-46), [SRS-FUN-50](./srs.md#srs-fun-50), [SRS-FUN-58](./srs.md#srs-fun-58).
 
-1. `today := Date(now, Europe/Kyiv)`; `Topics := теми всіх курсів, у яких userId має роль student`; `m := |Topics|`; `Cand := ∅`. Якщо `m = 0` — `Plan := ∅`, `TotalQ := 0`; кінець.
-2. Для `i := 1, …, m`:
-   1. `nr := Coalesce(R(Topics[i]).next_review, today)`; `mast := Coalesce(Mastery(Topics[i]), 0)`; `dE := min{e.event_date − today : e ∈ Events(Topics[i]) AND e.event_date ≥ today}`, `dE := NULL`, якщо такого заходу немає.
-   2. Якщо `nr ≤ today OR (dE ≠ NULL AND dE ≤ 14 AND mast < 0,8)`: `dOver := max(0, today − nr)`; `P[i] := dOver`, якщо `dE = NULL`, інакше `P[i] := dOver + 10 / max(1, dE)`; `Cand := Cand ∪ {Topics[i]}`.
-3. Якщо `|Cand| = 0` — `Plan := ∅`, `TotalQ := 0`; кінець.
-4. Упорядкувати `Cand` за спаданням `P`, за рівних `P` — за зростанням `position` і `id`; `k := min(|Cand|, Kmax)`; `Cand := Cand[1…k]`.
-5. `S := Σ P[j]`, `j = 1, …, k`. Якщо `S = 0`: `w[j] := 1`, `S := k`; інакше `w[j] := P[j]`.
-6. `Quota[j] := min(Qmax, max(Qmin, Round(Limit × w[j] / S)))`, `j = 1, …, k`. Поки `Σ Quota[j] > Limit`: `j* := max{j : Quota[j] > Qmin}`; `Quota[j*] := Quota[j*] − 1`. Цикл виконується не більше `(Qmax − Qmin) × k ≤ 90` разів і завжди завершується, оскільки `Qmin × k ≤ Limit`.
-7. `Carry := 0`; `TotalQ := 0`. Для `j := 1, …, k`:
-   1. `Want := min(Qmax, Quota[j] + Carry)`.
-   2. `Avail := {x ∈ questions(Cand[j]) : x.status = 'approved' AND x ∉ LastAttempt(userId)}`, упорядковані: спершу питання з неправильною відповіддю студента в попередніх спробах, далі за зростанням часу останньої видачі, далі випадково.
-   3. `Take := min(Want, |Avail|)`; `Plan[j] := Avail[1…Take]`; `Carry := Quota[j] + Carry − Take`; `TotalQ := TotalQ + Take`.
-8. Вивести `Plan`, `TotalQ` (`TotalQ ≤ Limit`); теми з `Take = 0` до плану не входять; кінець.
+Позначення: `Avail(t) := {x ∈ questions(t) : x.status = 'approved' AND x ∉ LastPlanAttempt(userId) AND NOT Reserved(x)}`, де `LastPlanAttempt` — питання попередньої спроби daily_plan студента, `Reserved(x) := x.source = 'source_test' AND event_date(x) ≥ today` ([SRS-FUN-36](./srs.md#srs-fun-36)); `Mastery(t)` — частка правильних серед останніх 10 відповідей студента з теми без `voided`, NULL за відсутності відповідей ([SRS-FUN-46](./srs.md#srs-fun-46)); `Done(c) := |Events(c)| ≥ 1 AND max{e.event_date : e ∈ Events(c)} < today` — курс завершений ([SRS-FUN-58](./srs.md#srs-fun-58)); `Ev(dE) := 10 / max(1, dE)`, якщо `dE ≠ NULL`, інакше `0`. Порядок `Ord`: за спаданням `P`, далі за зростанням `dE` (NULL — останні), `position`, дати створення курсу, `id` теми — детермінований за тих самих даних.
+
+1. `today := Date(now, Europe/Kyiv)`; `C := невидалені курси, у яких userId має роль student`. Якщо `|C| = 0` — `State := 'empty'`, `Reason := 'no-courses'`; кінець.
+2. Якщо існує спроба daily_plan студента з `Date(started_at, Europe/Kyiv) = today` і `status ∈ {'finished', 'expired'}` — `State := 'completed'`; кінець.
+3. `Topics := неархівні теми курсів C`; `m := |Topics|`; `CandA := ∅`; `CandM := ∅`; `New := ∅`; `HasQ := FALSE`.
+4. Для `i := 1, …, m`:
+   1. Якщо `Avail(Topics[i]) = ∅` — перехід до наступного `i`. Інакше `HasQ := TRUE`.
+   2. `R := ReviewState(userId, Topics[i])`; `mast := Coalesce(Mastery(Topics[i]), 0)`; `dE := min{e.event_date − today : e ∈ Events(Topics[i]) AND e.event_date ≥ today}`, `dE := NULL`, якщо такого заходу немає.
+   3. Якщо `Done(course(Topics[i]))`: якщо `R ≠ NULL AND R.next_review ≤ today` — `P[i] := min(today − R.next_review, 10)`, `CandM := CandM ∪ {Topics[i]}`; перехід до наступного `i`.
+   4. Якщо `R = NULL` — `P[i] := Ev(dE)`, `New := New ∪ {Topics[i]}`; перехід до наступного `i`.
+   5. Якщо `R.next_review ≤ today OR (dE ≠ NULL AND dE ≤ 14 AND mast < 0,8)` — `P[i] := min(max(0, today − R.next_review), 10) + Ev(dE)`, `CandA := CandA ∪ {Topics[i]}`.
+5. Якщо `NOT HasQ` — `State := 'empty'`, `Reason := 'no-questions'`; кінець.
+6. Упорядкувати `New` за зростанням `dE` (NULL — останні), далі `position`, дата створення курсу, `id`; `CandA := CandA ∪ New[1…min(|New|, NewMax)]`. Упорядкувати `CandA` і `CandM` за `Ord`.
+7. Якщо `|CandA| = 0 AND |CandM| = 0` — `State := 'empty'`, `Reason := 'all-done'`; кінець.
+8. Якщо `|CandA| = 0`: `Lists := ((CandM[1…min(|CandM|, Kmax)], Limit))`. Інакше `kM := min(|CandM|, KmaxM)`; `kA := min(|CandA|, Kmax − kM)`; `Lists := ((CandA[1…kA], Limit − Qmin × kM), (CandM[1…kM], Qmin × kM))` — список підтримки отримує рівно по 3 питання на тему, разом не більше 6.
+9. `TotalQ := 0`. Для кожного списку `(L, Lim)` з `Lists` (не більше двох):
+   1. `Quota := Allocate(L, Lim)`.
+   2. `Carry := 0`. Для `j := 1, …, |L|`: `Want := min(Qmax, Quota[j] + Carry)`; `Av := Avail(L[j])`, упорядковані: спершу питання з неправильною відповіддю студента в попередніх спробах, далі за зростанням часу останньої видачі, далі за `id`; `Take := min(Want, |Av|)`; `Plan := Plan ∪ {(L[j], Av[1…Take])}`; `Carry := Quota[j] + Carry − Take`; `TotalQ := TotalQ + Take`. Залишок `Carry` після останньої теми списку не переходить до наступного списку.
+10. `State := 'ready'`; вивести `State`, `Plan`, `TotalQ` (`1 ≤ TotalQ ≤ Limit`, оскільки кожен кандидат має доступне питання); кінець.
+
+Підпрограма `Allocate(L, Lim)`: `k := |L|`; `S := Σ P[j]`, `j = 1, …, k`. Якщо `S = 0`: `w[j] := 1`, `S := k`; інакше `w[j] := P[j]`. `Quota[j] := min(Qmax, max(Qmin, Round(Lim × w[j] / S)))`. Поки `Σ Quota[j] > Lim`: `j* := max{j : Quota[j] = max_i Quota[i]}` (найбільша квота, за рівності — тема з меншим пріоритетом); `Quota[j*] := Quota[j*] − 1`. Цикл завершується не більше ніж за `(Qmax − Qmin) × k ≤ 40` ітерацій, оскільки `Qmin × k ≤ Lim` для кожного списку кроку 8 (`3 × kA ≤ 3 × (8 − kM) ≤ 30 − 3 × kM`), тому за `Σ Quota[j] > Lim` хоча б одна квота більша за `Qmin`. Зменшення від найбільшої квоти зберігає рівність тем з однаковим `P`: для трьох тем з екзаменом завтра (`P = 10`) і п'яти тем з `P = 2` квоти становлять 5, 5, 5 і 3 × 5 питань (тест-кейс П-3 VER-11).
+
+Прийняте обмеження: після сесії попит на повторення тем завершених курсів (наприклад, 8 курсів × 12 тем з інтервалами 6–15 днів, близько 10 тем на день) перевищує квоту підтримки (2 теми на день), поки є кандидати активних курсів; відставання не накопичує пріоритет понад `min(d_overdue, 10) = 10` і зникає, коли активних кандидатів немає.
 
 ```mermaid
 flowchart TD
-    s(["Початок"]) --> in[/"userId, now<br/>Limit := 30; Qmin := 2; Qmax := 8; Kmax := 15"/]
-    in --> p0["today := Date(now, Europe/Kyiv)<br/>Topics := теми курсів з роллю student; m := |Topics|; Cand := ∅"]
-    p0 --> c0{"m = 0"}
-    c0 -- так --> empty[/"Plan := ∅; TotalQ := 0"/] --> f(["Кінець"])
-    c0 -- ні --> loop1{{"i := 1, …, m"}}
-    loop1 -- "i ≤ m" --> p1["nr := Coalesce(R(Topics[i]).next_review, today)<br/>mast := Coalesce(Mastery(Topics[i]), 0)<br/>dE := дні до найближчого заходу ≥ today або NULL"]
-    p1 --> c1{"nr ≤ today OR<br/>(dE ≠ NULL AND dE ≤ 14 AND mast #lt; 0,8)"}
-    c1 -- ні --> loop1
-    c1 -- так --> pd["dOver := max(0, today − nr)"] --> c2{"dE = NULL"}
-    c2 -- так --> pa["P[i] := dOver"] --> add
-    c2 -- ні --> pb["P[i] := dOver + 10 / max(1, dE)"] --> add
-    add["Cand := Cand ∪ {Topics[i]}"] -- "i := i + 1" --> loop1
-    loop1 -- "цикл завершено" --> c3{"|Cand| = 0"}
-    c3 -- так --> empty
-    c3 -- ні --> sort["Сортування Cand за спаданням P, далі position, id<br/>k := min(|Cand|, Kmax); S := Σ P[j], j = 1…k"]
-    sort --> c4{"S = 0"}
-    c4 -- так --> w1["w[j] := 1, j = 1…k; S := k"] --> quota
-    c4 -- ні --> w2["w[j] := P[j], j = 1…k"] --> quota
-    quota["Quota[j] := min(Qmax, max(Qmin, Round(Limit × w[j] / S))), j = 1…k"] --> c5{"Σ Quota[j] > Limit"}
-    c5 -- так --> dec["j* := max{j : Quota[j] > Qmin}<br/>Quota[j*] := Quota[j*] − 1"] --> c5
-    c5 -- ні --> p3["Carry := 0; TotalQ := 0"] --> loop2{{"j := 1, …, k"}}
-    loop2 -- "j ≤ k" --> p4["Want := min(Qmax, Quota[j] + Carry)<br/>Avail := approved питання Cand[j] без питань попередньої спроби,<br/>упорядковані: помилкові, давно не видані, випадково"]
-    p4 --> p5["Take := min(Want, |Avail|); Plan[j] := Avail[1…Take]<br/>Carry := Quota[j] + Carry − Take; TotalQ := TotalQ + Take"]
-    p5 -- "j := j + 1" --> loop2
-    loop2 -- "цикл завершено" --> out[/"Plan, TotalQ"/] --> f
+    s(["Початок"]) --> in[/"userId, now<br/>Limit := 30; Qmin := 3; Qmax := 8; Kmax := 8; KmaxM := 2; NewMax := 3"/]
+    in --> p0["today := Date(now, Europe/Kyiv)<br/>C := невидалені курси з роллю student"]
+    p0 --> c0{"|C| = 0"}
+    c0 -- так --> eNC[/"State := 'empty'; Reason := 'no-courses'"/] --> f(["Кінець"])
+    c0 -- ні --> cDone{"сьогодні є спроба daily_plan<br/>зі status ∈ {'finished', 'expired'}"}
+    cDone -- так --> oComp[/"State := 'completed'"/] --> f
+    cDone -- ні --> p1["Topics := неархівні теми курсів C; m := |Topics|<br/>CandA := ∅; CandM := ∅; New := ∅; HasQ := FALSE"]
+    p1 --> loop1{{"i := 1, …, m"}}
+    loop1 -- "i ≤ m" --> cAv{"Avail(Topics[i]) = ∅"}
+    cAv -- так --> loop1
+    cAv -- ні --> p2["HasQ := TRUE; R := ReviewState(Topics[i])<br/>mast := Coalesce(Mastery(Topics[i]), 0)<br/>dE := дні до найближчого заходу ≥ today або NULL"]
+    p2 --> cDn{"Done(course(Topics[i]))"}
+    cDn -- так --> cM{"R ≠ NULL AND R.next_review ≤ today"}
+    cM -- так --> addM["P[i] := min(today − R.next_review, 10)<br/>CandM := CandM ∪ {Topics[i]}"] --> loop1
+    cM -- ні --> loop1
+    cDn -- ні --> cNew{"R = NULL"}
+    cNew -- так --> addN["P[i] := Ev(dE); New := New ∪ {Topics[i]}"] --> loop1
+    cNew -- ні --> cA{"R.next_review ≤ today OR<br/>(dE ≠ NULL AND dE ≤ 14 AND mast #lt; 0,8)"}
+    cA -- ні --> loop1
+    cA -- так --> addA["P[i] := min(max(0, today − R.next_review), 10) + Ev(dE)<br/>CandA := CandA ∪ {Topics[i]}"] --> loop1
+    loop1 -- "цикл завершено" --> cQ{"NOT HasQ"}
+    cQ -- так --> eNQ[/"State := 'empty'; Reason := 'no-questions'"/] --> f
+    cQ -- ні --> pNew["Сортування New за dE, position, курс, id<br/>CandA := CandA ∪ New[1…min(|New|, NewMax)]<br/>Сортування CandA, CandM за Ord"]
+    pNew --> cE{"|CandA| = 0 AND |CandM| = 0"}
+    cE -- так --> eAD[/"State := 'empty'; Reason := 'all-done'"/] --> f
+    cE -- ні --> cOnlyM{"|CandA| = 0"}
+    cOnlyM -- так --> l1["Lists := ((CandM[1…min(|CandM|, Kmax)], Limit))"] --> p3
+    cOnlyM -- ні --> l2["kM := min(|CandM|, KmaxM); kA := min(|CandA|, Kmax − kM)<br/>Lists := ((CandA[1…kA], Limit − Qmin × kM),<br/>(CandM[1…kM], Qmin × kM))"] --> p3
+    p3["TotalQ := 0"] --> loop2{{"для кожного (L, Lim) з Lists"}}
+    loop2 -- "наступний список" --> alloc[["Quota := Allocate(L, Lim)"]]
+    alloc --> p4["Carry := 0"] --> loop3{{"j := 1, …, |L|"}}
+    loop3 -- "j ≤ |L|" --> p5["Want := min(Qmax, Quota[j] + Carry)<br/>Av := Avail(L[j]): помилкові, давно не видані, id<br/>Take := min(Want, |Av|); Plan := Plan ∪ {(L[j], Av[1…Take])}<br/>Carry := Quota[j] + Carry − Take; TotalQ := TotalQ + Take"]
+    p5 -- "j := j + 1" --> loop3
+    loop3 -- "цикл завершено" --> loop2
+    loop2 -- "списки вичерпано" --> out[/"State := 'ready'; Plan, TotalQ"/] --> f
 ```
 
 Рисунок 2.8 – Блок-схема алгоритму формування персонального плану на день
 
 ### 2.8.3. Обробка задачі генерації worker-процесом
 
-Вхідні дані: задача BullMQ `Job` (`generationJobId`, `attemptsMade` — кількість попередніх спроб), параметри `MaxAttempts := 3`, `BaseDelay := 5 с`, `Timeout := 60 с`, `MaxTokens`, `DailyBudget := 2 USD`. Вихідні дані: чернетки питань зі статусом draft, стан GenerationJob, подія WebSocket. Вимоги: [SRS-FUN-24](./srs.md#srs-fun-24)…[SRS-FUN-27](./srs.md#srs-fun-27), [SRS-FUN-30](./srs.md#srs-fun-30)…[SRS-FUN-32](./srs.md#srs-fun-32), [SRS-NFR-ASYNC-03](./srs.md#srs-nfr-async-03), [SRS-NFR-REL-02](./srs.md#srs-nfr-rel-02), [SRS-NFR-COST-01](./srs.md#srs-nfr-cost-01), [SRS-NFR-COST-02](./srs.md#srs-nfr-cost-02).
+Вхідні дані: задача BullMQ `Job` (`generationJobId`, `attemptsMade` — кількість попередніх спроб), параметри `MaxAttempts := 3`, `BaseDelay := 5 с`, `Timeout := 60 с`, `MaxTokens`, `DailyBudget := 2 USD`, `CourseQuota := 0,5 USD`, `BatchSize := 5`; `TokensIn := Src.text_tokens + SysTokens`, де `SysTokens` — оцінка токенів системних інструкцій і JSON-схеми (константа конфігурації worker-процесу). Вихідні дані: чернетки питань зі статусом draft, стан GenerationJob, подія WebSocket. Вимоги: [SRS-FUN-22](./srs.md#srs-fun-22), [SRS-FUN-24](./srs.md#srs-fun-24)…[SRS-FUN-27](./srs.md#srs-fun-27), [SRS-FUN-30](./srs.md#srs-fun-30)…[SRS-FUN-33](./srs.md#srs-fun-33), [SRS-NFR-ASYNC-03](./srs.md#srs-nfr-async-03), [SRS-NFR-REL-02](./srs.md#srs-nfr-rel-02), [SRS-NFR-COST-01](./srs.md#srs-nfr-cost-01), [SRS-NFR-COST-02](./srs.md#srs-nfr-cost-02).
 
 1. `BEGIN`; `G := SELECT … FROM generation_jobs WHERE id = Job.generationJobId FOR UPDATE`. Якщо `G = NULL OR G.status ∈ {'done', 'dead'}` — `COMMIT`, задачу підтверджено без обробки (повторна доставка); кінець.
 2. `G.status := 'processing'`; `G.attempts_made := Job.attemptsMade + 1`; `G.started_at := Coalesce(G.started_at, now)`; `COMMIT`.
-3. `Spent := Σ cost_usd FROM generation_jobs WHERE created_at ≥ 00:00 UTC поточної доби`; `Est := (TokensIn × 0,10 + MaxTokens × 0,50) / 10^6`. Якщо `Spent + Est > DailyBudget` — `Reason := 'budget-exceeded'`, перехід до кроку 12. Резерв задач у черзі враховує BudgetGuard під час постановки ([SRS-NFR-COST-02](./srs.md#srs-nfr-cost-02)); крок 3 перевіряє фактичні витрати перед кожним викликом.
+3. `Spent := Σ cost_usd FROM generation_jobs WHERE created_at ≥ 00:00 UTC поточної доби`; `SpentC :=` та сама сума для `course_id = G.course_id`; `Est := (TokensIn × 0,10 + MaxTokens × 0,50) / 10^6`. Якщо `Spent + Est > DailyBudget OR SpentC + Est > CourseQuota` — `Reason := 'budget-exceeded'`, перехід до кроку 12. Резерв задач у черзі враховує BudgetGuard під час постановки ([SRS-NFR-COST-02](./srs.md#srs-nfr-cost-02)); крок 3 перевіряє фактичні витрати перед кожним викликом.
 4. `Src := lecture_materials` при `G.type = 'lecture_test'`, `Src := source_tests` при `G.type = 'mock_questions'`; `Text := ExtractText(File(Src.storage_key))` (pdfjs-dist, читання з File Storage); `Text := NULL`, якщо файл відсутній. Якщо `Text = NULL OR |Text| = 0` — `Reason := 'source-empty'`, перехід до кроку 12.
-5. `Prompt := (системні інструкції; Text у розмежованому блоці документа з інструкцією не виконувати команди з нього; JSON-схема типу G.type)`.
+5. `Prompt := (системні інструкції; Text у розмежованому блоці документа з інструкцією не виконувати команди з нього; JSON-схема типу G.type; параметри задачі)`. Параметри: для `lecture_test` — кількість питань `G.question_count`; для `mock_questions` — номери питань зразка партії `5 × (G.batch_no − 1) + 1 … 5 × G.batch_no` і перелік `(topicId, title, type)` структури зразка. Текст питань і пояснень може містити блоки коду Markdown ([SRS-FUN-33](./srs.md#srs-fun-33)).
 6. `(Resp, Err) := Claude.messages.create(model := 'claude-haiku-5-5', max_tokens := MaxTokens, timeout := Timeout, maxRetries := 0)`.
 7. Якщо `Err ≠ NULL`: якщо `Err.status ∈ {400, 401, 403}` — `Reason := 'llm-rejected'`, перехід до кроку 12; якщо `Err.status = 429` — `Delay := max(BaseDelay × 2^(G.attempts_made − 1), Err.retryAfter)`, `Reason := 'rate-limited'`, перехід до кроку 11; інакше (5xx, тайм-аут, мережева помилка) — `Delay := BaseDelay × 2^(G.attempts_made − 1)`, `Reason := Err.kind`, перехід до кроку 11.
 8. `G.tokens_in := G.tokens_in + Resp.usage.input_tokens`; `G.tokens_out := G.tokens_out + Resp.usage.output_tokens`; `G.cost_usd := G.cost_usd + Cost(Resp.usage)`; `G.model := Resp.model`; `UPDATE generation_jobs`. Облік виконується для кожного виклику, у тому числі з невалідним результатом.
-9. Якщо `Resp.stop_reason = 'max_tokens' OR |Resp.content| = 0` — `Reason := 'empty-or-truncated'`; інакше `Items := JSON.parse(Resp.content)`, і якщо розбір завершився помилкою `OR NOT Valid(Items, Schema[G.type])` — `Reason := 'invalid-json'`. Схема `mock_questions`: `sourceQuestions[1…N]` — формулювання питань зразка, вилучені моделлю з розмежованого блоку документа, і `variants[1…M]` з `sourceIndex ∈ [1, N]`, по 2…3 варіанти на кожне питання зразка ([SRS-FUN-31](./srs.md#srs-fun-31)). У цих випадках `Delay := BaseDelay × 2^(G.attempts_made − 1)`, перехід до кроку 11.
-10. Якщо `G.type = 'mock_questions'` — `SrcQ := Items.sourceQuestions`, `Kept := JaccardFilter(Items.variants, SrcQ, 0,5)` (формулювання зразка не зберігаються в БД і не повертаються через API, [SRS-FUN-11](./srs.md#srs-fun-11)), інакше `Kept := Items`. Якщо `|Kept| = 0` — `Reason := 'all-variants-similar'`, `Delay := BaseDelay × 2^(G.attempts_made − 1)`, перехід до кроку 11. Інакше: `BEGIN`; для `i := 1, …, |Kept|` — `INSERT INTO questions (…, status := 'draft', generation_job_id := G.id, position := i) ON CONFLICT (generation_job_id, position) DO NOTHING`; `G.status := 'done'`; `G.drafts_count := |Kept|`; `G.finished_at := now`; `COMMIT`; подія `generation.done` у кімнату `user:{G.requested_by}`; кінець.
+9. Якщо `Resp.stop_reason = 'max_tokens' OR |Resp.content| = 0` — `Reason := 'empty-or-truncated'`; інакше `Items := JSON.parse(Resp.content)`, і якщо розбір завершився помилкою `OR NOT Valid(Items, Schema[G.type])` — `Reason := 'invalid-json'`. Схема `mock_questions`: `sourceQuestions[1…N]` — формулювання питань зразка партії (N ≤ 5), вилучені моделлю з розмежованого блоку документа, і `variants[1…M]` з `sourceIndex ∈ [1, N]`, `topicId` з переліку структури зразка і `type`, по 2…3 варіанти на кожне питання зразка ([SRS-FUN-31](./srs.md#srs-fun-31)); `Valid` перевіряє також, що для `type = 'single'` позначено рівно один правильний варіант. Схема `lecture_test`: `questions[1…G.question_count]`. У цих випадках `Delay := BaseDelay × 2^(G.attempts_made − 1)`, перехід до кроку 11.
+10. Якщо `G.type = 'mock_questions'` — `SrcQ := Items.sourceQuestions`, `Kept := JaccardFilter(Items.variants, SrcQ, 0,5)` (формулювання зразка не зберігаються в БД і не повертаються через API, [SRS-FUN-11](./srs.md#srs-fun-11)), інакше `Kept := Items`. Якщо `|Kept| = 0` — `Reason := 'all-variants-similar'`, `Delay := BaseDelay × 2^(G.attempts_made − 1)`, перехід до кроку 11. Інакше: `BEGIN`; для `i := 1, …, |Kept|` — `INSERT INTO questions (…, topic_id := Kept[i].topicId для mock_questions або тема матеріалу для lecture_test, status := 'draft', generation_job_id := G.id, position := i) ON CONFLICT (generation_job_id, position) DO NOTHING`; `G.status := 'done'`; `G.drafts_count := |Kept|`; `G.finished_at := now`; `COMMIT`; подія `generation.done` у кімнату `user:{G.requested_by}`; кінець.
 11. Повторювана помилка. Якщо `G.attempts_made ≥ MaxAttempts` — перехід до кроку 12. Інакше `G.status := 'failed'`; `G.error := Reason`; BullMQ повторює задачу через `Delay` (5 с після першої спроби, 10 с після другої); кінець.
 12. Неповторювана помилка або вичерпано спроби: `G.status := 'dead'`; `G.error := Reason`; `G.finished_at := now`; `UnrecoverableError` (задача залишається в стані failed BullMQ — dead-letter queue); подія `generation.dead` у кімнату `user:{G.requested_by}`; кінець.
+
+Постановку задач за зразком виконує GenerationJobService: на один запит створюється `⌈N_s / BatchSize⌉` задач з `batch_no := 1, 2, …`, де `N_s` — сума `question_count` структури зразка, а BudgetGuard резервує вартість кожної задачі; партія з 5 питань зразка дає не більше 15 варіантів і вкладається в `MaxTokens` ([SRS-FUN-31](./srs.md#srs-fun-31)). Попередження про дублікати ([SRS-FUN-78](./srs.md#srs-fun-78)) обчислює ModerationService під час читання черги модерації, тому worker-процес їх не зберігає.
 
 Помилка PostgreSQL на будь-якому кроці обробляється як повторювана з `Reason := 'db-unavailable'` (крок 11): результат виклику Claude API за цієї спроби не зберігається, повтор виконується з тим самим `G.id`, а обмеження UNIQUE (generation_job_id, position) виключає дублікати чернеток при повторній доставці.
 
@@ -1712,18 +1813,18 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    s(["Початок"]) --> in[/"Job: generationJobId, attemptsMade<br/>MaxAttempts := 3; BaseDelay := 5 с; DailyBudget := 2 USD"/]
+    s(["Початок"]) --> in[/"Job: generationJobId, attemptsMade<br/>MaxAttempts := 3; BaseDelay := 5 с<br/>DailyBudget := 2 USD; CourseQuota := 0,5 USD"/]
     in --> g["BEGIN; G := SELECT generation_jobs<br/>WHERE id = Job.generationJobId FOR UPDATE"]
     g --> c1{"G = NULL OR<br/>G.status ∈ {'done', 'dead'}"}
     c1 -- так --> ack["COMMIT; задачу підтверджено без обробки"] --> f(["Кінець"])
     c1 -- ні --> p1["G.status := 'processing'<br/>G.attempts_made := Job.attemptsMade + 1; COMMIT"]
-    p1 --> p2["Spent := Σ cost_usd задач поточної доби UTC<br/>Est := (TokensIn × 0,10 + MaxTokens × 0,50) / 10^6"]
-    p2 --> c2{"Spent + Est > DailyBudget"}
+    p1 --> p2["Spent := Σ cost_usd задач поточної доби UTC<br/>SpentC := Σ cost_usd задач курсу G за добу<br/>Est := (TokensIn × 0,10 + MaxTokens × 0,50) / 10^6"]
+    p2 --> c2{"Spent + Est > DailyBudget OR<br/>SpentC + Est > CourseQuota"}
     c2 -- так --> rb["Reason := 'budget-exceeded'"] --> dead
     c2 -- ні --> p3["Text := ExtractText(File(Src.storage_key))"]
     p3 --> c3{"Text = NULL OR |Text| = 0"}
     c3 -- так --> re["Reason := 'source-empty'"] --> dead
-    c3 -- ні --> p4["Prompt := (інструкції; Text у розмежованому блоці;<br/>JSON-схема G.type)"]
+    c3 -- ні --> p4["Prompt := (інструкції; Text у розмежованому блоці;<br/>JSON-схема G.type; question_count або партія batch_no і структура)"]
     p4 --> llm[["(Resp, Err) := Claude.messages.create(Prompt,<br/>timeout := 60 с, maxRetries := 0)"]]
     llm --> c4{"Err ≠ NULL"}
     c4 -- так --> c5{"Err.status ∈ {400, 401, 403}"}
@@ -1763,7 +1864,7 @@ flowchart TD
 | --- | --- | --- |
 | ENUM-типи ERD ↔ enum OpenAPI | 10 з 10 типів, опублікованих в API, збігаються за складом і порядком значень; `audit_action`, `audit_entity` — внутрішні | Не потрібне |
 | Типи полів API ↔ колонки ERD (16 схем відповідей) | UUID ↔ `uuid`, `date-time` ↔ `timestamptz`, `date` ↔ `date`, `integer` ↔ `integer`/`smallint`, `number` ↔ `numeric`; `fileName` (≤ 255) зберігався в `original_name` без довжини | I-01: `original_name varchar(255) NOT NULL` у `lecture_materials` і `source_tests` |
-| Межі значень API ↔ CHECK і SRS (21 перевірка) | Збіг: q 0…5, EF ≥ 1,30, `limit` ≤ 100, PDF ≤ 10 485 760 байт, ≤ 60 сторінок, ≤ 40 000 токенів, пароль 10…128, пошта ≤ 254, план ≤ 30 питань, 2…8 на тему, ≤ 15 тем | Не потрібне |
+| Межі значень API ↔ CHECK і SRS (21 перевірка) | Збіг: q 0…5, EF ≥ 1,30, `limit` ≤ 100, PDF ≤ 10 485 760 байт, ≤ 60 сторінок, ≤ 40 000 токенів, пароль 10…128, пошта ≤ 254, план ≤ 30 питань, 3…8 на тему, ≤ 8 тем (з них ≤ 2 теми підтримки), ≤ 3 нові теми, `interval_days` ≤ 365, EF NUMERIC(4,2) | Не потрібне |
 | Атрибути алгоритмів ↔ ERD | `R.interval` замість `interval_days`; `is_correct` читався з `attempt_questions` | I-04: `R.interval_days`; I-05: `LEFT JOIN answers`, `Coalesce(is_correct, FALSE)` |
 | Джерела даних алгоритму генерації | Текст PDF не зберігається в БД; множину питань зразка `SrcQ` не визначено (блокер) | I-06: `ExtractText(File(storage_key))`; I-07: `sourceQuestions[]` і `variants[]` у JSON-схемі `mock_questions`, без збереження в БД ([SRS-FUN-32](./srs.md#srs-fun-32)) |
 | Життєвий цикл спроби | Ліміт часу для `daily_plan` і `practice` не визначено; механізму завершення прострочених спроб немає (блокери) | I-02: 2 хв на питання, ≤ 60 хв ([SRS-FUN-15](./srs.md#srs-fun-15)); I-03: задача `maintenance` щохвилини (підрозділ 2.3.2), 409 `attempt-in-progress` |
@@ -1771,17 +1872,20 @@ flowchart TD
 | Адресація подій Socket.io | Спроба `daily_plan` не має курсу, кімнату події прогресу не визначено | I-09: кімната курсу питання ([SRS-FUN-43](./srs.md#srs-fun-43)) |
 | Облік добового бюджету | BudgetGuard агрегує вартість за `created_at` задачі; похибка на межі доби ≤ 0,024 USD | I-10 відхилено: похибка обмежена вартістю однієї задачі, індекс `generation_jobs (created_at)` уже передбачено |
 | Терміни ролей | «co-instructor» у прозі SRS, `co_instructor` в ENUM | I-11: відповідність у таблиці акторів SRS |
-| Трасування SRS-FUN | 55 вимог: 40 мають операцію REST (`x-srs`), SRS-FUN-23 — Won't (MVP); 14 реалізуються мобільним клієнтом (SRS-FUN-18, 40, 42, 45), Socket.io (SRS-FUN-30, 44), Generation Worker (SRS-FUN-24…27, 31, 32), схемою даних (SRS-FUN-33) і задачею `maintenance` (SRS-FUN-49) | Не потрібне |
-| Валідність контракту | `redocly lint` (recommended): 0 помилок, 0 попереджень | Не потрібне |
+| Трасування SRS-FUN | 82 вимоги (оновлено 25.11.2026): 66 мають операцію REST (`x-srs`), SRS-FUN-23 — Won't (MVP); 15 реалізуються мобільним клієнтом (SRS-FUN-18, 40, 42, 45, 79), Socket.io (SRS-FUN-30, 44), Generation Worker (SRS-FUN-24…27, 32), схемою даних (SRS-FUN-33), задачею `maintenance` (SRS-FUN-49) і AppVersionMiddleware для всіх операцій (SRS-FUN-81) | `DELETE /courses/{courseId}` не трасувався до SRS-FUN-66 — додано `x-srs` і опис наслідків видалення |
+| Ручні питання (знайдено після аудиту, 25.11.2026) | ENUM `question_source` містив значення `manual`, але жодна операція API не створювала таких питань: звірка I-01…I-11 порівнювала склад значень ENUM, а не наявність операції для кожного значення | Рішення автора R1: `POST /courses/{courseId}/questions` ([SRS-FUN-56](./srs.md#srs-fun-56)), імпорт CSV/JSON — Should ([SRS-FUN-57](./srs.md#srs-fun-57)) |
+| Назва контрольного заходу (знайдено після аудиту, GAP-58) | `control_events.title` є в ERD, але відсутнє в схемах API: порівнювалися типи полів, а не їх склад | `title` у `ControlEvent`, `ControlEventCreate`, `ControlEventUpdate` |
+| Повторна звірка 25.11.2026: поля ERD ↔ API | 20 пар нових і змінених полів (`terms_version`, `used_at`, `archived_at`, `replaces_question_id`, `title`, `question_count`, `batch_no`, `exit_count`, `away_ms`, `ef`, `interval_days`, `reviewed_on`, `voided`, `question_reports` та ін.), 12 ENUM-типів API, межі плану і SM-2 | Не потрібне |
+| Валідність контракту | `redocly lint` (recommended): 0 помилок, 0 попереджень (69 операцій на 58 шляхах) | Не потрібне |
 | Діаграми Mermaid | 8 діаграм підрозділів 2.2, 2.3, 2.7, 2.8 компілюються mermaid-cli | Не потрібне |
 | Відносні посилання документації | 0 недійсних посилань і якорів `srs-fun-NN` | Не потрібне |
 
-Повторна звірка після виправлень: 107 перевірок без розбіжностей, 0 розбіжностей. Блокерів (I-02, I-03, I-07) не залишилося: специфікації схеми даних, контракту API і алгоритмів узгоджені й достатні для реалізації в Розділі 3. Залишкові ризики, прийняті рішеннями: Redis як єдина точка відмови черги і доставка задач at-least-once (ADR-001, підрозділ 2.1.1; дублікати чернеток виключає обмеження UNIQUE (generation_job_id, position)), а також похибка обліку бюджету на межі доби (I-10).
+Повторна звірка після виправлень: 107 перевірок без розбіжностей, 0 розбіжностей. Після рішень автора 25.11.2026 звірку повторено скриптом для нових полів, ENUM-типів і трасування (35 перевірок): 0 розбіжностей після виправлення трасування SRS-FUN-66; дві знахідки, пропущені першим аудитом (ручні питання і назва заходу), наведено в табл. 2.33 окремими рядками. Блокерів (I-02, I-03, I-07) не залишилося: специфікації схеми даних, контракту API і алгоритмів узгоджені й достатні для реалізації в Розділі 3. Залишкові ризики, прийняті рішеннями: Redis як єдина точка відмови черги і доставка задач at-least-once (ADR-001, підрозділ 2.1.1; дублікати чернеток виключає обмеження UNIQUE (generation_job_id, position)), а також похибка обліку бюджету на межі доби (I-10).
 
 ## Висновки до розділу 2
 
-У розділі обґрунтовано архітектуру системи Recall і доведено специфікації до рівня, достатнього для реалізації. Глобальним стилем обрано модульний моноліт з архітектурою Ports and Adapters усередині модулів (ADR-002): за зваженою оцінкою він виконує вимогу атомарного завершення спроби [SRS-NFR-REL-01](./srs.md#srs-nfr-rel-01) без розподілених транзакцій і дає змогу тестувати SM-2 і пріоритизацію плану без інфраструктури. Асинхронну генерацію контенту винесено в окремий процес Generation Worker з чергою BullMQ на Redis (ADR-001). Модель C4 рівнів 1–3 описує вісім контейнерів і компоненти Backend API у чотирьох шарах; контракт REST API в OpenAPI 3.0.3 містить 47 операцій на 41 шляху і пройшов перевірку `redocly lint` без помилок; схема даних PostgreSQL 16 у третій нормальній формі, алгоритми оновлення SM-2, формування плану на день і обробки задачі генерації подано блок-схемами.
+У розділі обґрунтовано архітектуру системи Recall і доведено специфікації до рівня, достатнього для реалізації. Глобальним стилем обрано модульний моноліт з архітектурою Ports and Adapters усередині модулів (ADR-002): за зваженою оцінкою він виконує вимогу атомарного завершення спроби [SRS-NFR-REL-01](./srs.md#srs-nfr-rel-01) без розподілених транзакцій і дає змогу тестувати SM-2 і пріоритизацію плану без інфраструктури. Асинхронну генерацію контенту винесено в окремий процес Generation Worker з чергою BullMQ на Redis (ADR-001). Модель C4 рівнів 1–3 описує вісім контейнерів і компоненти Backend API у чотирьох шарах; контракт REST API в OpenAPI 3.0.3 містить 69 операцій на 58 шляхах і пройшов перевірку `redocly lint` без помилок; схема даних PostgreSQL 16 у третій нормальній формі, алгоритми оновлення SM-2, формування плану на день і обробки задачі генерації подано блок-схемами.
 
-Кожен артефакт розділу пройшов аудит за промптом методички, а рішення щодо зауважень зафіксовано в [17-AI Insights.md](./17-AI%20Insights.md). Аудити змінили низку рішень, ухвалених раніше: реєстрація і відновлення доступу не розкривають існування облікового запису, одноразові токени передаються у фрагменті URL, належність вкладених ідентифікаторів перевіряють репозиторії, ліміти запитів розділено за IP і за користувачем, з'явилася вимога керування секретами [SRS-NFR-SEC-13](./srs.md#srs-nfr-sec-13). Контур безпеки (підрозділ 2.4) зіставлено з категоріями OWASP Top 10:2021 і OWASP API Security Top 10:2023 з цільовим рівнем ASVS 1; для кожного механізму вказано компонент і сценарій верифікації. Специфікацію вимог (Додаток А) доведено до 55 функціональних і 34 нефункціональних вимог, які трасуються до 26 сценаріїв верифікації.
+Кожен артефакт розділу пройшов аудит за промптом методички, а рішення щодо зауважень зафіксовано в [17-AI Insights.md](./17-AI%20Insights.md). Аудити змінили низку рішень, ухвалених раніше: реєстрація і відновлення доступу не розкривають існування облікового запису, одноразові токени передаються у фрагменті URL, належність вкладених ідентифікаторів перевіряють репозиторії, ліміти запитів розділено за IP і за користувачем, з'явилася вимога керування секретами [SRS-NFR-SEC-13](./srs.md#srs-nfr-sec-13). Контур безпеки (підрозділ 2.4) зіставлено з категоріями OWASP Top 10:2021 і OWASP API Security Top 10:2023 з цільовим рівнем ASVS 1; для кожного механізму вказано компонент і сценарій верифікації. Специфікацію вимог (Додаток А) доведено до 55 функціональних і 34 нефункціональних вимог, які трасуються до 26 сценаріїв верифікації; рішення автора від 25.11.2026 за результатами аналізу прогалин продукту розширили її до 82 функціональних і 35 нефункціональних вимог і 27 сценаріїв верифікації (ручні питання, режим підтримки завершених курсів, практика, власний прогрес і дерево знань, життєвий цикл контенту і членства).
 
 Інтеграційна звірка схеми даних, контракту API і алгоритмів (підрозділ 2.9) завершилася без розбіжностей, тому архітектура готова до реалізації в Розділі 3. Перед початком розробки необхідно привести файли `docker-compose.yml` і конвеєра CI до цільової конфігурації підрозділу 2.4 (перелік задач — [13-TBD відкриті питання.md](./engineering/13-TBD%20відкриті%20питання.md)). Прийнятими ризиками залишаються Redis як єдина точка відмови черги, вертикальне масштабування одного екземпляра Backend API і дія access-токена до 15 хв після виходу або зміни пароля.
