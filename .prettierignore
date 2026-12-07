@@ -1,0 +1,10 @@
+# Документацію перевіряють markdownlint і Vale (docs-linter.yml)
+docs/
+*.md
+.github/workflows/docs-linter.yml
+src/frontend/
+package-lock.json
+coverage/
+.vale/
+.markdownlint*.jsonc
+.vale.ini

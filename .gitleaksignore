@@ -1,0 +1,10 @@
+# Ілюстративні приклади токенів у docs/api/openapi.yaml (не секрети): фальшивий JWT
+# з payload {"sub":"0190f3a2"} і base64-заглушки refresh-токенів. Лише ці відбитки.
+d308cbe2a9311f4fefc06be6d5e3bafa8e02aa5a:docs/api/openapi.yaml:jwt:176
+d308cbe2a9311f4fefc06be6d5e3bafa8e02aa5a:docs/api/openapi.yaml:jwt:219
+d308cbe2a9311f4fefc06be6d5e3bafa8e02aa5a:docs/api/openapi.yaml:generic-api-key:104
+d308cbe2a9311f4fefc06be6d5e3bafa8e02aa5a:docs/api/openapi.yaml:generic-api-key:178
+d308cbe2a9311f4fefc06be6d5e3bafa8e02aa5a:docs/api/openapi.yaml:generic-api-key:209
+d308cbe2a9311f4fefc06be6d5e3bafa8e02aa5a:docs/api/openapi.yaml:generic-api-key:221
+d308cbe2a9311f4fefc06be6d5e3bafa8e02aa5a:docs/api/openapi.yaml:generic-api-key:249
+d308cbe2a9311f4fefc06be6d5e3bafa8e02aa5a:docs/api/openapi.yaml:generic-api-key:310

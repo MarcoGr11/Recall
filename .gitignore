@@ -18,3 +18,9 @@ docs/.obsidian/
 
 # Expo local state
 .expo/
+
+# Локальні дані процесів з хоста (File Storage)
+.data/
+
+# Docker secrets production
+secrets/

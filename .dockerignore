@@ -1,0 +1,9 @@
+# Контекст збірки — корінь репозиторію (npm workspaces, спільний lock-файл).
+# Перелік дозволених шляхів: усе інше в образ не потрапляє.
+*
+!package.json
+!package-lock.json
+!src/backend/package.json
+!src/backend/src
+!src/backend/scripts
+!docs/api/openapi.yaml

@@ -184,7 +184,7 @@ HTTP-з'єднання утримується на весь час виклик�
 
 Обрано **BullMQ на Redis 7** з окремим процесом Generation Worker (та сама кодова база, окрема точка входу).
 
-1. Backend API записує GenerationJob у PostgreSQL зі статусом queued, ставить задачу в чергу з `jobId := idempotency_key := SHA-256(тип задачі, ідентифікатор джерела, версія джерела, generation_no)` і повертає 202 Accepted з ідентифікатором задачі. Номер генерації generation_no збільшується на 1 при повторній генерації за тим самим джерелом після стану dead або відхилення чернеток: BullMQ ігнорує постановку задачі з jobId, що вже зберігається в Redis (зокрема у стані failed), тому без generation_no повторна генерація була б неможливою. Перед постановкою BudgetGuard перевіряє добовий ліміт вартості; після його досягнення API повертає 429.
+1. Backend API записує GenerationJob у PostgreSQL зі статусом queued, ставить задачу в чергу з `jobId := idempotency_key := SHA-256(тип задачі, ідентифікатор джерела, версія джерела, generation_no, batch_no)` (`batch_no` — номер партії задачі за зразком, для генерації за лекцією — NULL; табл. 2.30) і повертає 202 Accepted з ідентифікатором задачі. Номер генерації generation_no збільшується на 1 при повторній генерації за тим самим джерелом після стану dead або відхилення чернеток: BullMQ ігнорує постановку задачі з jobId, що вже зберігається в Redis (зокрема у стані failed), тому без generation_no повторна генерація була б неможливою. Перед постановкою BudgetGuard перевіряє добовий ліміт вартості; після його досягнення API повертає 429.
 2. Глобальний ліміт паралелізму задається на черзі: `queue.setGlobalConcurrency(2)` — не більше 2 активних задач у системі незалежно від кількості worker-процесів; `concurrency: 2` у Generation Worker є лише локальним верхнім порогом одного процесу. Worker викликає Claude API (модель `claude-haiku-5-5`) з timeout 60 с, валідує результат за JSON-схемою і зберігає чернетку зі статусом draft, записуючи кількість токенів і вартість виклику в generation_jobs.
 3. Повторні спроби виконує лише BullMQ: `attempts: 3`, `backoff: {type: 'exponential', delay: 5000}` (затримки 5 с і 10 с). Клієнт SDK Anthropic створюється з `maxRetries: 0`, оскільки за замовчуванням SDK виконує 2 власні повторні спроби для 408 / 409 / 429 / 5xx, що разом із 3 спробами BullMQ дало б до 9 HTTP-викликів на задачу. Для HTTP 429 власна стратегія backoff BullMQ встановлює затримку, що дорівнює більшому зі значень експоненційної затримки і заголовка retry-after відповіді Claude API.
 4. Після третьої невдалої спроби задача залишається в стані failed з причиною збою (dead-letter queue) і автоматично не повторюється. Неповторювані помилки (HTTP 400, 401, 403, порожній текст джерела, досягнення добового ліміту вартості під час виконання) завершують задачу без повторів через UnrecoverableError BullMQ; GenerationJob отримує статус dead.
@@ -318,8 +318,8 @@ flowchart TB
             proxy["<b>Reverse Proxy</b><br/>[Container: Caddy]<br/>TLS 1.2+, публікує лише 443,<br/>проксування WebSocket"]
         end
         subgraph internal["Мережа internal (без опублікованих портів)"]
-            api["<b>Backend API</b><br/>[Container: Node.js 22, Express, Socket.io]<br/>Модульний моноліт (ADR-002): identity, courses,<br/>generation, testing, scheduling, monitoring,<br/>privacy, platform"]
-            worker["<b>Generation Worker</b><br/>[Container: Node.js 22, BullMQ]<br/>Та сама кодова база, окрема точка входу;<br/>виклик LLM, валідація, чернетки;<br/>періодичні задачі maintenance"]
+            api["<b>Backend API</b><br/>[Container: Node.js 24, Express, Socket.io]<br/>Модульний моноліт (ADR-002): identity, courses,<br/>generation, testing, scheduling, monitoring,<br/>privacy, platform"]
+            worker["<b>Generation Worker</b><br/>[Container: Node.js 24, BullMQ]<br/>Та сама кодова база, окрема точка входу;<br/>виклик LLM, валідація, чернетки;<br/>періодичні задачі maintenance"]
             backup["<b>Backup Job</b><br/>[Container: pg_dump, tar, cron]<br/>Щоденна копія БД і PDF<br/>на окремий носій"]
             db[("<b>PostgreSQL 16</b><br/>[Container: Database]<br/>Користувачі, курси, відповіді,<br/>ReviewState, чернетки, журнали")]
             redis[("<b>Redis 7</b><br/>[Container: Redis, AOF]<br/>Черга BullMQ, події задач")]
@@ -367,8 +367,8 @@ flowchart TB
 | --- | --- | --- | --- | --- |
 | Mobile App | Container | React Native, Expo | Рольовий інтерфейс студента і викладача; фіксація background-переходів, буферизація подій, блокування знімків і копіювання; панель моніторингу за подіями WebSocket; зберігання токенів у secure store; не більше одного одночасного оновлення токенів; повторне підключення Socket.io з новим токеном після події `auth.expired` і перезапит стану через REST | [SRS-FUN-18](./srs.md#srs-fun-18), [SRS-FUN-37](./srs.md#srs-fun-37), [SRS-FUN-38](./srs.md#srs-fun-38), [SRS-FUN-39](./srs.md#srs-fun-39), [SRS-FUN-40](./srs.md#srs-fun-40), [SRS-FUN-41](./srs.md#srs-fun-41), [SRS-FUN-42](./srs.md#srs-fun-42), [SRS-FUN-45](./srs.md#srs-fun-45), [SRS-NFR-SEC-04](./srs.md#srs-nfr-sec-04), [SRS-NFR-COMP-01](./srs.md#srs-nfr-comp-01), [SRS-NFR-COMP-02](./srs.md#srs-nfr-comp-02), [SRS-NFR-A11Y-01](./srs.md#srs-nfr-a11y-01), [SRS-NFR-A11Y-02](./srs.md#srs-nfr-a11y-02) |
 | Reverse Proxy | Container | Caddy | Термінація TLS 1.2+, проксування REST і WebSocket до Backend API, єдина точка входу на порту 443; ліміт тіла запиту 11 МБ, стиснення gzip, заголовок `X-Forwarded-For`, журнал доступу без query-рядка; шлях `/health` назовні не публікується | [SRS-NFR-SEC-06](./srs.md#srs-nfr-sec-06) |
-| Backend API | Container | Node.js 22, Express, Socket.io | REST API і канал подій; модулі identity, courses, generation, testing, scheduling, monitoring, privacy, platform (табл. 2.2); RBAC, rate limiting, постановка задач у чергу, ретрансляція подій задач викладачу | [SRS-FUN-01](./srs.md#srs-fun-01)…[SRS-FUN-17](./srs.md#srs-fun-17), [SRS-FUN-19](./srs.md#srs-fun-19)…[SRS-FUN-22](./srs.md#srs-fun-22), [SRS-FUN-50](./srs.md#srs-fun-50)…[SRS-FUN-54](./srs.md#srs-fun-54), [SRS-FUN-28](./srs.md#srs-fun-28)…[SRS-FUN-30](./srs.md#srs-fun-30), [SRS-FUN-34](./srs.md#srs-fun-34)…[SRS-FUN-36](./srs.md#srs-fun-36), [SRS-FUN-39](./srs.md#srs-fun-39), [SRS-FUN-43](./srs.md#srs-fun-43), [SRS-FUN-44](./srs.md#srs-fun-44), [SRS-FUN-46](./srs.md#srs-fun-46)…[SRS-FUN-49](./srs.md#srs-fun-49), [SRS-NFR-PERF-01](./srs.md#srs-nfr-perf-01), [SRS-NFR-PERF-02](./srs.md#srs-nfr-perf-02), [SRS-NFR-RT-01](./srs.md#srs-nfr-rt-01), [SRS-NFR-ASYNC-01](./srs.md#srs-nfr-async-01), [SRS-NFR-SEC-01](./srs.md#srs-nfr-sec-01)…[SRS-NFR-SEC-03](./srs.md#srs-nfr-sec-03), [SRS-NFR-SEC-05](./srs.md#srs-nfr-sec-05), [SRS-NFR-SEC-07](./srs.md#srs-nfr-sec-07), [SRS-NFR-SEC-08](./srs.md#srs-nfr-sec-08), [SRS-NFR-REL-02](./srs.md#srs-nfr-rel-02), [SRS-NFR-COST-02](./srs.md#srs-nfr-cost-02), [SRS-NFR-OBS-02](./srs.md#srs-nfr-obs-02) |
-| Generation Worker | Container | Node.js 22, BullMQ | Отримання задач з черги, парсинг PDF, виклик Claude API з розмежуванням даних і інструкцій, валідація за JSON-схемою, перевірка подібності, збереження чернеток, облік вартості; періодичні задачі черги maintenance: завершення прострочених спроб (щохвилини), видалення подій антисписування за строком (щодоби) | [SRS-FUN-24](./srs.md#srs-fun-24)…[SRS-FUN-27](./srs.md#srs-fun-27), [SRS-FUN-30](./srs.md#srs-fun-30)…[SRS-FUN-33](./srs.md#srs-fun-33), [SRS-NFR-ASYNC-02](./srs.md#srs-nfr-async-02)…[SRS-NFR-ASYNC-04](./srs.md#srs-nfr-async-04), [SRS-NFR-COST-01](./srs.md#srs-nfr-cost-01), [SRS-NFR-OBS-02](./srs.md#srs-nfr-obs-02) |
+| Backend API | Container | Node.js 24, Express, Socket.io | REST API і канал подій; модулі identity, courses, generation, testing, scheduling, monitoring, privacy, platform (табл. 2.2); RBAC, rate limiting, постановка задач у чергу, ретрансляція подій задач викладачу | [SRS-FUN-01](./srs.md#srs-fun-01)…[SRS-FUN-17](./srs.md#srs-fun-17), [SRS-FUN-19](./srs.md#srs-fun-19)…[SRS-FUN-22](./srs.md#srs-fun-22), [SRS-FUN-50](./srs.md#srs-fun-50)…[SRS-FUN-54](./srs.md#srs-fun-54), [SRS-FUN-28](./srs.md#srs-fun-28)…[SRS-FUN-30](./srs.md#srs-fun-30), [SRS-FUN-34](./srs.md#srs-fun-34)…[SRS-FUN-36](./srs.md#srs-fun-36), [SRS-FUN-39](./srs.md#srs-fun-39), [SRS-FUN-43](./srs.md#srs-fun-43), [SRS-FUN-44](./srs.md#srs-fun-44), [SRS-FUN-46](./srs.md#srs-fun-46)…[SRS-FUN-49](./srs.md#srs-fun-49), [SRS-NFR-PERF-01](./srs.md#srs-nfr-perf-01), [SRS-NFR-PERF-02](./srs.md#srs-nfr-perf-02), [SRS-NFR-RT-01](./srs.md#srs-nfr-rt-01), [SRS-NFR-ASYNC-01](./srs.md#srs-nfr-async-01), [SRS-NFR-SEC-01](./srs.md#srs-nfr-sec-01)…[SRS-NFR-SEC-03](./srs.md#srs-nfr-sec-03), [SRS-NFR-SEC-05](./srs.md#srs-nfr-sec-05), [SRS-NFR-SEC-07](./srs.md#srs-nfr-sec-07), [SRS-NFR-SEC-08](./srs.md#srs-nfr-sec-08), [SRS-NFR-REL-02](./srs.md#srs-nfr-rel-02), [SRS-NFR-COST-02](./srs.md#srs-nfr-cost-02), [SRS-NFR-OBS-02](./srs.md#srs-nfr-obs-02) |
+| Generation Worker | Container | Node.js 24, BullMQ | Отримання задач з черги, парсинг PDF, виклик Claude API з розмежуванням даних і інструкцій, валідація за JSON-схемою, перевірка подібності, збереження чернеток, облік вартості; періодичні задачі черги maintenance: завершення прострочених спроб (щохвилини), видалення подій антисписування за строком (щодоби) | [SRS-FUN-24](./srs.md#srs-fun-24)…[SRS-FUN-27](./srs.md#srs-fun-27), [SRS-FUN-30](./srs.md#srs-fun-30)…[SRS-FUN-33](./srs.md#srs-fun-33), [SRS-NFR-ASYNC-02](./srs.md#srs-nfr-async-02)…[SRS-NFR-ASYNC-04](./srs.md#srs-nfr-async-04), [SRS-NFR-COST-01](./srs.md#srs-nfr-cost-01), [SRS-NFR-OBS-02](./srs.md#srs-nfr-obs-02) |
 | Backup Job | Container | pg_dump, tar, cron | Щоденний дамп PostgreSQL і архів тому File Storage на окремий фізичний носій, зберігання 7 днів | [SRS-NFR-REL-03](./srs.md#srs-nfr-rel-03) |
 | PostgreSQL 16 | Container (Database) | PostgreSQL 16 | Користувачі, курси, контрольні заходи, відповіді, ReviewState, чернетки, журнал дій з контентом, задачі генерації з обліком токенів і вартості (generation_jobs); ACID-транзакції | [SRS-FUN-12](./srs.md#srs-fun-12), [SRS-FUN-16](./srs.md#srs-fun-16), [SRS-FUN-19](./srs.md#srs-fun-19), [SRS-NFR-REL-01](./srs.md#srs-nfr-rel-01) |
 | Redis 7 | Container (Database) | Redis 7, AOF | Брокер черги BullMQ, стан failed (dead-letter queue), події задач QueueEvents | [SRS-NFR-ASYNC-03](./srs.md#srs-nfr-async-03), [SRS-NFR-REL-02](./srs.md#srs-nfr-rel-02), [SRS-NFR-REL-04](./srs.md#srs-nfr-rel-04) |
@@ -423,17 +423,19 @@ flowchart TB
     mobile["<b>Mobile App</b><br/>[Container]"]
     proxy["<b>Reverse Proxy</b><br/>[Container: Caddy]"]
 
-    subgraph api["Backend API [Container: Node.js 22, Express 5, Socket.io]"]
+    subgraph api["Backend API [Container: Node.js 24, Express 5, Socket.io]"]
         root["<b>CompositionRoot</b><br/>[Component: api.js, createCore()]<br/>Створення і зв'язування компонентів"]
         subgraph http["HTTP-конвеєр обробки запиту (Express middleware)"]
             ctx["<b>RequestContext</b><br/>[Middleware: AsyncLocalStorage]<br/>requestId"]
             sec["<b>SecurityHeaders</b><br/>[Middleware: helmet]<br/>CORS не підключено"]
             iprl["<b>IpRateLimiter</b><br/>[Middleware: express-rate-limit]<br/>IP з X-Forwarded-For (trust proxy 1)"]
+            appv["<b>AppVersionMiddleware</b><br/>[Middleware]<br/>X-App-Version ≥ MIN_APP_VERSION"]
             body["<b>BodyParser</b><br/>[Middleware: express.json]<br/>JSON ≤ 100 КБ, Content-Type"]
             jwt["<b>JwtAuthMiddleware</b><br/>[Middleware: jsonwebtoken]<br/>підпис, alg, exp, iss"]
             url["<b>UserRateLimiter</b><br/>[Middleware: express-rate-limit]<br/>sub перевіреного токена"]
-            guard["<b>CourseRoleGuard</b><br/>[Middleware]<br/>requireCourseRole(...)"]
-            upload["<b>UploadMiddleware</b><br/>[Middleware: multer]<br/>PDF ≤ 10 МБ, MIME, %PDF"]
+            terms["<b>TermsAcceptedCheck</b><br/>[Middleware: AuthService]<br/>крім GET /me, прийняття умов, logout"]
+            guard["<b>CourseRoleGuard</b><br/>[Middleware]<br/>requireCourseRole(...), маршрути з :courseId"]
+            upload["<b>UploadMiddleware</b><br/>[Middleware: multer]<br/>лише multipart-маршрути:<br/>PDF ≤ 10 МБ, MIME, %PDF; CSV/JSON"]
             valid["<b>ValidationMiddleware</b><br/>[Middleware: zod]<br/>body, params, query → DTO"]
             ctrl["<b>Controllers</b><br/>[Component: Express Router]<br/>див. рис. 2.4"]
             err["<b>ErrorHandler</b><br/>[Middleware]<br/>RFC 9457 Problem Details"]
@@ -454,10 +456,12 @@ flowchart TB
     ctx -- "next()" --> sec
     ctx -- "GET /health (docker healthcheck)" --> health
     sec -- "next()" --> iprl
-    iprl -- "next() / 429" --> body
+    iprl -- "next() / 429" --> appv
+    appv -- "next() / 400, 426" --> body
     body -- "next() / 413, 415" --> jwt
     jwt -- "next() / 401" --> url
-    url -- "next() / 429" --> guard
+    url -- "next() / 429" --> terms
+    terms -- "next() / 403" --> guard
     guard -- "multipart: next()" --> upload
     guard -- "next() / 403" --> valid
     upload -- "next() / 413, 415" --> valid
@@ -465,14 +469,17 @@ flowchart TB
     ctrl -- "interface call" --> core
     ctrl -- "next(err)" --> err
     iprl -. "next(err)" .-> err
+    appv -. "next(err)" .-> err
     body -. "next(err)" .-> err
     jwt -. "next(err)" .-> err
     url -. "next(err)" .-> err
+    terms -. "next(err)" .-> err
     guard -. "next(err)" .-> err
     valid -. "next(err)" .-> err
     wsAuth -- "connect / reject" --> gw
     gw -- "join: перевірка ролі<br/>(AccessPolicyService)" --> core
     guard -- "interface call" --> core
+    terms -- "interface call" --> core
     health -- "interface call" --> core
     gw -- "interface call" --> core
     core -. "Observer / EventEmitter" .-> gw
@@ -486,7 +493,7 @@ flowchart TB
     classDef mw fill:#85bbf0,stroke:#5d82a8,color:#000
     classDef comp fill:#438dd5,stroke:#2e6295,color:#fff
     class mobile,proxy ext
-    class ctx,sec,iprl,body,jwt,url,guard,upload,valid,err,wsAuth mw
+    class ctx,sec,iprl,appv,body,jwt,url,terms,guard,upload,valid,err,wsAuth mw
     class root,ctrl,health,gw,logger,core comp
 ```
 
@@ -514,6 +521,8 @@ flowchart LR
         jobL["<b>JobEventsListener</b><br/>[BullMQ QueueEvents:<br/>generation, maintenance]"]
         guardC["<b>CourseRoleGuard</b><br/>[middleware]"]
         healthC["<b>HealthController</b><br/>GET /health"]
+        genH["<b>GenerationJobHandler</b><br/>[BullMQ Worker: generation,<br/>Generation Worker]"]
+        maintH["<b>MaintenanceJobHandler</b><br/>[BullMQ Worker: maintenance,<br/>Generation Worker]"]
     end
 
     subgraph core["Core — сервіси і доменна логіка"]
@@ -558,6 +567,7 @@ flowchart LR
         iFile["IFileStorage"]
         iPdf["IPdfTextExtractor"]
         iQueue["IJobQueue"]
+        iLlm["ILlmClient"]
     end
 
     subgraph outbound["Outbound — адаптери виведення"]
@@ -568,12 +578,15 @@ flowchart LR
         consoleS["<b>ConsoleMailSender</b><br/>[dev/test: лист у журнал]"]
         mq["<b>BullMqJobQueue</b><br/>[BullMQ Queue]"]
         pdfX["<b>PdfjsTextExtractor</b><br/>[pdfjs-dist, worker_threads]"]
+        anthL["<b>AnthropicLlmClient</b><br/>[@anthropic-ai/sdk, maxRetries 0]"]
+        stubL["<b>StubLlmClient</b><br/>[dev/test: детермінована заглушка]"]
     end
 
     db[("PostgreSQL 16")]
     redis[("Redis 7")]
     vol[("File Storage")]
     mailsrv["SMTP-провайдер"]
+    claude["Claude API"]
 
     authC --> authS
     guardC --> accessS
@@ -591,6 +604,10 @@ flowchart LR
     gw --> acS
     gw -- "join" --> accessS
     privC --> privS
+    genH --> genS
+    maintH --> attemptS
+    maintH --> acS
+    maintH --> genS
     jobL -- "Observer" --> pub
     pub -. "Observer / EventEmitter" .-> gw
 
@@ -625,6 +642,9 @@ flowchart LR
     genS --> budget
     genS --> iGenJob
     genS -- "enqueue" --> iQueue
+    genS --> iLlm
+    genS --> iPdf
+    genS --> iQWrite
     budget --> iGenJob
     modS --> iQWrite
     modS --> audit
@@ -643,6 +663,9 @@ flowchart LR
     fileS -. "implements IFileStorage" .-> iFile
     mq -. "implements IJobQueue" .-> iQueue
     pdfX -. "implements IPdfTextExtractor" .-> iPdf
+    anthL -. "implements ILlmClient" .-> iLlm
+    stubL -. "implements ILlmClient" .-> iLlm
+    anthL -- "HTTPS 443" --> claude
     pgRepo -- "SQL/TCP 5432" --> db
     mq -- "enqueue (BullMQ)<br/>[RESP/TCP 6379]" --> redis
     jobL -- "RESP/TCP 6379" --> redis
@@ -655,10 +678,10 @@ flowchart LR
     classDef pure fill:#2e7d32,stroke:#1b5e20,color:#fff
     classDef port fill:#ffffff,stroke:#2e6295,color:#000,stroke-dasharray:4 3
     classDef store fill:#999999,stroke:#6b6b6b,color:#fff
-    class authC,courseC,attemptC,planC,mockC,genC,modC,monC,acC,privC,gw,jobL,guardC,healthC,authS,accessS,healthS,courseS,invS,delivS,attemptS,prio,mockS,genS,budget,modS,mastS,acS,pub,audit,privS,pgRepo,fileS,mq,smtpS,consoleS,pdfX comp
+    class authC,courseC,attemptC,planC,mockC,genC,modC,monC,acC,privC,gw,jobL,guardC,healthC,genH,maintH,authS,accessS,healthS,courseS,invS,delivS,attemptS,prio,mockS,genS,budget,modS,mastS,acS,pub,audit,privS,pgRepo,fileS,mq,smtpS,consoleS,pdfX,anthL,stubL comp
     class scorer,sm2,alloc pure
-    class iUser,iToken,iEmailTok,iMail,iCourse,iAttempt,iReview,iQRead,iQWrite,iAc,iAudit,iGenJob,iTx,iFile,iPdf,iQueue port
-    class db,redis,vol,mailsrv store
+    class iUser,iToken,iEmailTok,iMail,iCourse,iAttempt,iReview,iQRead,iQWrite,iAc,iAudit,iGenJob,iTx,iFile,iPdf,iQueue,iLlm port
+    class db,redis,vol,mailsrv,claude store
 ```
 
 Рисунок 2.4 – Діаграма компонентів Backend API: модулі шарів (C4 Level 3)
@@ -679,7 +702,8 @@ flowchart LR
 | CourseRoleGuard | Inbound (middleware) | Перевірка формату UUID `courseId` (400) до звернення до БД; декларативна перевірка role_in_course для маршруту і приєднання до кімнати через AccessPolicyService; 403 | AccessPolicyService | [SRS-FUN-03](./srs.md#srs-fun-03), [SRS-FUN-06](./srs.md#srs-fun-06), [SRS-FUN-11](./srs.md#srs-fun-11), [SRS-FUN-44](./srs.md#srs-fun-44), [SRS-NFR-SEC-05](./srs.md#srs-nfr-sec-05) |
 | UploadMiddleware | Inbound (middleware) | Приймання multipart у тимчасовий файл на диску: PDF ≤ 10 МБ, MIME application/pdf, сигнатура %PDF; не більше 3 частин, поле `structure` ≤ 64 КБ; 413, 415. Обмеження текстового шару [SRS-FUN-51](./srs.md#srs-fun-51) перевіряє CourseService | multer | [SRS-FUN-09](./srs.md#srs-fun-09), [SRS-FUN-10](./srs.md#srs-fun-10), [SRS-NFR-SEC-07](./srs.md#srs-nfr-sec-07) |
 | ValidationMiddleware | Inbound (middleware) | Валідація body, params, query за схемою zod у режимі `.strict()` (невідоме поле → 400), формування DTO; масив `errors` не містить вхідних значень | zod | [SRS-NFR-SEC-07](./srs.md#srs-nfr-sec-07) |
-| AppVersionMiddleware | Inbound (middleware) | Порівняння заголовка `X-App-Version` з `MIN_APP_VERSION`: нижча версія → 426; запит без заголовка (браузер, скрипти оператора) пропускається; перевірка прийнятої версії умов використання для автентифікованих запитів → 403 `terms-not-accepted` | — | [SRS-FUN-81](./srs.md#srs-fun-81), [SRS-FUN-82](./srs.md#srs-fun-82) |
+| AppVersionMiddleware | Inbound (middleware) | Порівняння заголовка `X-App-Version` з `MIN_APP_VERSION` після IpRateLimiter і до BodyParser: нижча версія → 426, невалідний формат → 400; запит без заголовка (браузер, скрипти оператора) пропускається | — | [SRS-FUN-81](./srs.md#srs-fun-81) |
+| TermsAcceptedCheck | Inbound (middleware) | Перевірка прийнятої версії умов використання для автентифікованих запитів після JwtAuthMiddleware і UserRateLimiter → 403 `terms-not-accepted`; винятки — `GET /me`, `PUT /me/terms-acceptance`, `POST /auth/logout`; `POST /auth/refresh` — публічна операція без перевірки | AuthService | [SRS-FUN-82](./srs.md#srs-fun-82) |
 | ErrorHandler | Inbound (middleware) | Відображення доменних помилок у HTTP-коди, формат RFC 9457, без stack trace і без вхідних значень | Logger | [SRS-NFR-OBS-01](./srs.md#srs-nfr-obs-01) |
 | HealthController | Inbound | GET /health лише у внутрішній мережі docker-compose (Reverse Proxy цей шлях не публікує): 200 за доступності PostgreSQL, 503 — за недоступності; стан Redis — у полі `queue` (`up`, `down`) без впливу на код відповіді | HealthService | [SRS-NFR-OBS-02](./srs.md#srs-nfr-obs-02) |
 | AuthController | Inbound | Реєстрація, підтвердження пошти, вхід, оновлення токенів, вихід, відновлення доступу, профіль поточного користувача (`GET /me`) | AuthService | [SRS-FUN-01](./srs.md#srs-fun-01), [SRS-FUN-02](./srs.md#srs-fun-02), [SRS-FUN-53](./srs.md#srs-fun-53), [SRS-FUN-55](./srs.md#srs-fun-55) |
@@ -694,6 +718,8 @@ flowchart LR
 | AntiCheatController | Inbound | Приймання буферизованих подій антисписування через REST | AntiCheatEventService | [SRS-FUN-37](./srs.md#srs-fun-37), [SRS-FUN-38](./srs.md#srs-fun-38), [SRS-FUN-41](./srs.md#srs-fun-41) |
 | PrivacyController | Inbound | Видалення облікового запису після повторної автентифікації паролем (`POST /me/deletion`) | PrivacyService | [SRS-FUN-48](./srs.md#srs-fun-48) |
 | ProgressGateway | Inbound | Кімнати курсів `course:{courseId}` і персональні кімнати `user:{userId}` Socket.io; перевірка ролі через AccessPolicyService під час приєднання до кімнати; перевірка строку дії токена на кожній події без звернення до бази даних, після закінчення — подія `auth.expired` і розрив з'єднання; виключення з кімнати при вилученні учасника з курсу; ліміт 60 подій клієнта за хвилину на з'єднання; трансляція подій ProgressPublisher (надсилання плануються через `setImmediate`, винятки слухача перехоплюються) | AntiCheatEventService, ProgressPublisher (Observer), AccessPolicyService | [SRS-FUN-30](./srs.md#srs-fun-30), [SRS-FUN-39](./srs.md#srs-fun-39), [SRS-FUN-43](./srs.md#srs-fun-43), [SRS-FUN-44](./srs.md#srs-fun-44), [SRS-NFR-RT-01](./srs.md#srs-nfr-rt-01) |
+| GenerationJobHandler | Inbound (Generation Worker) | Обробник BullMQ Worker черги `generation` (паралелізм 2, глобальний ліміт 2 задачі): валідація даних задачі, передавання в GenerationJobService; неповторювані помилки → UnrecoverableError (стан dead) | GenerationJobService | [SRS-FUN-22](./srs.md#srs-fun-22), [SRS-NFR-ASYNC-03](./srs.md#srs-nfr-async-03) |
+| MaintenanceJobHandler | Inbound (Generation Worker) | Обробник черги `maintenance` за розкладом Job Scheduler: щохвилини — завершення прострочених спроб і повторна постановка задач queued, щодоби о 03:00 (Europe/Kyiv) — видалення подій антисписування за строком; перелік `expiredAttemptIds` у результаті задачі | AttemptService, AntiCheatEventService, GenerationJobService | [SRS-FUN-15](./srs.md#srs-fun-15), [SRS-FUN-49](./srs.md#srs-fun-49) |
 | JobEventsListener | Inbound | Підписка на BullMQ QueueEvents (completed, failed) черг generation і maintenance; для задачі завершення прострочених спроб — публікація події завершення спроби за переліком `expiredAttemptIds` у кімнати курсів питань спроби; передача в ProgressPublisher | ProgressPublisher, Redis | [SRS-FUN-30](./srs.md#srs-fun-30), [SRS-FUN-15](./srs.md#srs-fun-15), [SRS-FUN-43](./srs.md#srs-fun-43) |
 | AccessPolicyService | Core (courses) | Визначення role_in_course користувача в курсі для CourseRoleGuard і ProgressGateway | ICourseRepository | [SRS-FUN-03](./srs.md#srs-fun-03), [SRS-FUN-06](./srs.md#srs-fun-06), [SRS-FUN-44](./srs.md#srs-fun-44), [SRS-NFR-SEC-05](./srs.md#srs-nfr-sec-05) |
 | HealthService | Core (platform) | Перевірка доступності PostgreSQL (визначає код відповіді) і Redis (поле `queue`) для GET /health | ITransactionManager, IJobQueue | [SRS-NFR-OBS-02](./srs.md#srs-nfr-obs-02) |
@@ -715,11 +741,13 @@ flowchart LR
 | ProgressPublisher | Core (monitoring) | Шина доменних подій (EventEmitter) у межах процесу для прогресу, антисписування, задач генерації і завершення спроб; `emit` — лише після COMMIT; доставка best-effort | — | [SRS-FUN-30](./srs.md#srs-fun-30), [SRS-FUN-39](./srs.md#srs-fun-39), [SRS-FUN-43](./srs.md#srs-fun-43) |
 | ContentAuditLog | Core | Журнал дій з контентом | IAuditLogRepository | [SRS-FUN-12](./srs.md#srs-fun-12) |
 | PrivacyService | Core (privacy) | Повторна автентифікація поточним паролем (403 `reauthentication-failed`); відмова для власника курсів без передачі власності (409 `owner-has-courses`); видалення облікового запису з псевдонімізацією, видаленням членства в курсах, ReviewState і подій антисписування в одній транзакції (GAP-15); видалення подій антисписування за строком; запис події `delete` сутності `user` в журнал аудиту | IUserRepository, IAntiCheatEventRepository, IAuditLogRepository, ITransactionManager | [SRS-FUN-48](./srs.md#srs-fun-48), [SRS-FUN-49](./srs.md#srs-fun-49) |
-| IUserRepository, IRefreshTokenRepository, IEmailTokenRepository (таблиці email_verification_tokens і password_reset_tokens), IMailSender, ICourseRepository, IAttemptRepository, IReviewStateRepository, IQuestionReadRepository, IQuestionWriteRepository, IAntiCheatEventRepository, IAuditLogRepository, IGenerationJobRepository, ITransactionManager, IFileStorage, IPdfTextExtractor, IJobQueue | Ports | Інтерфейси сховищ, транзакцій, файлів, вилучення тексту і черги, описані JSDoc; поточна транзакція ITransactionManager зберігається в AsyncLocalStorage; IQuestionReadRepository не повертає ознаку правильної відповіді (ISP) | — | [SRS-FUN-14](./srs.md#srs-fun-14), [SRS-NFR-REL-01](./srs.md#srs-nfr-rel-01) |
+| IUserRepository, IRefreshTokenRepository, IEmailTokenRepository (таблиці email_verification_tokens і password_reset_tokens), IMailSender, ICourseRepository, IAttemptRepository, IReviewStateRepository, IQuestionReadRepository, IQuestionWriteRepository, IAntiCheatEventRepository, IAuditLogRepository, IGenerationJobRepository, ITransactionManager, IFileStorage, IPdfTextExtractor, IJobQueue, ILlmClient | Ports | Інтерфейси сховищ, транзакцій, файлів, вилучення тексту, черги і LLM, описані JSDoc; поточна транзакція ITransactionManager зберігається в AsyncLocalStorage; IQuestionReadRepository не повертає ознаку правильної відповіді (ISP) | — | [SRS-FUN-14](./srs.md#srs-fun-14), [SRS-NFR-REL-01](./srs.md#srs-nfr-rel-01) |
 | Pg*Repository, PgTransactionManager | Outbound | Реалізації репозиторіїв і транзакцій на Kysely з драйвером pg; лише параметризовані запити; фільтр за `courseId` для сутностей курсу і за `userId` для спроб; явний перелік полів INSERT, UPDATE і SELECT (`password_hash` — лише в методі перевірки пароля); обмеження UNIQUE (attempt_id, question_id) | Kysely, pg, PostgreSQL 16 | [SRS-FUN-16](./srs.md#srs-fun-16), [SRS-NFR-REL-01](./srs.md#srs-nfr-rel-01) |
-| PdfjsTextExtractor | Outbound | Вилучення текстового шару і кількості сторінок PDF в пулі з двох потоків `worker_threads` з тайм-аутом 30 с на документ і `resourceLimits` 256 МБ, щоб не блокувати event loop; `isEvalSupported: false` | pdfjs-dist ≥ 4.2.67 | [SRS-FUN-51](./srs.md#srs-fun-51) |
+| PdfjsTextExtractor | Outbound | Вилучення текстового шару і кількості сторінок PDF в пулі з двох потоків `worker_threads` з тайм-аутом 30 с на документ і `resourceLimits` 256 МБ, щоб не блокувати event loop; збірка pdfjs-dist 6.x не містить `eval` і `new Function` (параметр `isEvalSupported` вилучено у версії 5.7.284) | pdfjs-dist 6.5.438 | [SRS-FUN-51](./srs.md#srs-fun-51) |
 | LocalFileStorage | Outbound | Запис PDF у Docker volume під серверним ім'ям UUID; видалення тимчасового файлу multer у блоці `finally` | fs | [SRS-FUN-09](./srs.md#srs-fun-09), [SRS-FUN-10](./srs.md#srs-fun-10) |
 | SmtpMailSender | Outbound | Надсилання листів підтвердження пошти і відновлення доступу через SMTP (`requireTLS: true`) після фіксації транзакції і відповіді клієнту, тайм-аут з'єднання 10 с; збій журналюється без повтору, користувач повторює запит; посилання містить одноразовий токен | nodemailer, SMTP-провайдер | [SRS-FUN-01](./srs.md#srs-fun-01), [SRS-FUN-55](./srs.md#srs-fun-55) |
+| AnthropicLlmClient | Outbound | Реалізація ILlmClient: виклик Claude API через `@anthropic-ai/sdk` з `maxRetries: 0` (повторні спроби — лише BullMQ) і тайм-аутом 60 с; модель — змінна середовища `LLM_MODEL`, ключ — Docker secret; використовується лише в Generation Worker | @anthropic-ai/sdk | [SRS-FUN-24](./srs.md#srs-fun-24), [SRS-NFR-ASYNC-03](./srs.md#srs-nfr-async-03) |
+| StubLlmClient | Outbound | Детермінована реалізація ILlmClient для розробки і тестів без мережевих викликів і витрат; обирається змінною `LLM_PROVIDER=stub` (значення за замовчуванням) | — | [SRS-NFR-COST-02](./srs.md#srs-nfr-cost-02) |
 | ConsoleMailSender | Outbound | Реалізація IMailSender для середовищ dev і test: лист з посиланням записується в журнал застосунку замість надсилання; адаптер обирається змінною оточення `MAIL_TRANSPORT` (`smtp` або `console`), у production допускається лише `smtp` | pino | [SRS-FUN-01](./srs.md#srs-fun-01), [SRS-FUN-55](./srs.md#srs-fun-55) |
 | BullMqJobQueue | Outbound | Постановка задач BullMQ з jobId := idempotency_key, attempts = 3, exponential backoff 5 с, requestId у даних задачі | bullmq, Redis 7 | [SRS-NFR-ASYNC-03](./srs.md#srs-nfr-async-03), [SRS-NFR-REL-02](./srs.md#srs-nfr-rel-02), [SRS-NFR-OBS-01](./srs.md#srs-nfr-obs-01) |
 
@@ -786,13 +814,13 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 
 **Валідація вхідних і вихідних даних.** ValidationMiddleware перевіряє body, params і query схемами zod у режимі `.strict()`: невідоме поле → 400 (захист від Mass Assignment, API3). Масив `errors` у відповіді містить JSON Pointer і правило, але не повторює вхідних значень, тому пароль не потрапляє ні у відповідь, ні в журнал. Другий рубіж — репозиторії з явним переліком полів (підрозділ 2.3.3). Відповідь кожної операції формує вихідний DTO, а контрактні тести звіряють відповіді з [api/openapi.yaml](./api/openapi.yaml); нова колонка таблиці не з'являється у відповіді без зміни схеми. Пагінація обмежена значеннями `page` ≤ 100 і `limit` ≤ 100, тобто глибиною 10 000 записів.
 
-**Контроль доступу.** Кожен маршрут декларує доступ: публічний, автентифікований або перелік ролей `requireCourseRole(...)`; маршрут без декларації не реєструється. Тест у CI звіряє декларації маршрутів із розширенням `x-roles` контракту. CourseRoleGuard перевіряє роль за `courseId` зі шляху (403), а належність вкладених ідентифікаторів і спроб перевіряють репозиторії (404). Для маршрутів без `courseId` (`/attempts/…`, `/me/daily-plan`) роль student перевіряє сервіс Core (табл. 2.11). Generation Worker не проходить HTTP-конвеєр, тому перевіряє дані задачі схемою zod і повторно перевіряє належність матеріалу курсу перед викликом Claude API.
+**Контроль доступу.** Кожен маршрут декларує доступ: публічний, автентифікований або перелік ролей `requireCourseRole(...)`; маршрут без декларації не реєструється. Тест у CI звіряє декларації маршрутів із розширенням `x-roles` контракту. CourseRoleGuard перевіряє роль за `courseId` зі шляху (403), а належність вкладених ідентифікаторів і спроб перевіряють репозиторії (404). Для маршрутів без `courseId` у шляху (`/attempts/…`, `/me/daily-plan`) декларація `authenticated({ serviceRoles })` фіксує ролі з `x-roles`, а роль перевіряє сервіс Core (табл. 2.11); так само `DELETE /me/memberships/{courseId}`, де відмова власнику — бізнес-правило (409), а не 403. Тест реєстру перевіряє обидва випадки: маршрут з `courseId` і `x-roles` має `requireCourseRole`, маршрут без `courseId` — `serviceRoles`, що збігаються з `x-roles`. Generation Worker не проходить HTTP-конвеєр, тому перевіряє дані задачі схемою zod і повторно перевіряє належність матеріалу курсу перед викликом Claude API.
 
 **Ін'єкції.** Запити до PostgreSQL виконує Kysely з параметрами; `sql.raw` і шаблонні рядки SQL з даними запиту забороняє правило ESLint, порядок сортування задається лише константами коду ([SRS-NFR-SEC-12](./srs.md#srs-nfr-sec-12)). Ключі Redis будуються з перевірених UUID і серверних хешів. Текст лекції потрапляє в промпт Claude API (LLM01 Prompt Injection за OWASP Top 10 for LLM Applications 2025 [47]): наслідки ін'єкції обмежено тим, що модель не має tool use, її відповідь валідується схемою zod, а питання зберігаються як чернетки `draft` і доступні студентам лише після схвалення викладачем. У Claude API передається лише текст лекції, без персональних даних користувачів; ліміт витрат задано і в BudgetGuard, і в консолі Anthropic.
 
-**Обмеження ресурсів.** IpRateLimiter стоїть до BodyParser і обмежує 300 запитів/хв на IP для всіх маршрутів, тому запити з невалідним токеном теж обмежені. Ліміти публічних операцій, невдалих входів і користувача наведено в [SRS-NFR-SEC-08](./srs.md#srs-nfr-sec-08). Невдалі входи рахує AuthService за парою «поштова адреса + IP» (5/хв) і за адресою (100/год), у тому числі для незареєстрованих адрес: атакувальник з іншої IP-адреси не блокує вхід власнику облікового запису, а однакова відповідь 429 не розкриває існування адреси. Лічильники зберігаються в Redis і спільні для процесів; за недоступності Redis ліміти рахуються в пам'яті процесу.
+**Обмеження ресурсів.** IpRateLimiter стоїть до BodyParser і обмежує 300 запитів/хв на IP для всіх маршрутів, тому запити з невалідним токеном теж обмежені. Ліміти публічних операцій, невдалих входів і користувача наведено в [SRS-NFR-SEC-08](./srs.md#srs-nfr-sec-08). Невдалі входи рахує AuthService за парою «поштова адреса + IP» (5/хв) і за адресою (100/год), у тому числі для незареєстрованих адрес: атакувальник з іншої IP-адреси не блокує вхід власнику облікового запису, а однакова відповідь 429 не розкриває існування адреси. Лічильники зберігаються в Redis і спільні для процесів; за недоступності Redis кожен лімітер переходить на сховище в пам'яті процесу, і запити не відхиляються через збій Redis. Резерв коректний лише для одного екземпляра Backend API ([ADR-002](./adr/0002-modular-monolith.md)): з кількома екземплярами кожен рахував би ліміт окремо, а лічильники в пам'яті обнуляються під час перезапуску.
 
-**Файли.** UploadMiddleware приймає PDF ≤ 10 МБ і перевіряє MIME-тип та сигнатуру `%PDF` ([SRS-NFR-SEC-07](./srs.md#srs-nfr-sec-07)); ці перевірки відсікають випадкові помилки, а не шкідливий вміст. Захист від шкідливого PDF забезпечує PdfjsTextExtractor: pdfjs-dist версії не нижче 4.2.67 (CVE-2024-4367 [48]) з `isEvalSupported: false`, потоки `worker_threads` з `resourceLimits` 256 МБ і тайм-аутом 30 с. Файл зберігається під серверним ім'ям UUID, а не `originalname`; тимчасовий файл multer видаляється в блоці `finally` за будь-якого результату.
+**Файли.** UploadMiddleware приймає PDF ≤ 10 МБ і перевіряє MIME-тип та сигнатуру `%PDF` ([SRS-NFR-SEC-07](./srs.md#srs-nfr-sec-07)); ці перевірки відсікають випадкові помилки, а не шкідливий вміст. Захист від шкідливого PDF забезпечує PdfjsTextExtractor: pdfjs-dist версії не нижче 4.2.67 (CVE-2024-4367 [48]; у збірці — 6.5.438), потоки `worker_threads` з `resourceLimits` 256 МБ і тайм-аутом 30 с. Шрифти PDF у 6.x обробляються без `eval` і `new Function`: останній виклик `eval` (компілятор PostScript-функцій) і параметр `isEvalSupported` вилучено у версії 5.7.284 (pull request mozilla/pdf.js #21005), пошук `eval(` і `new Function(` у `build/pdf.mjs`, `build/pdf.worker.mjs` і `legacy/build` встановленого пакета дає 0 збігів. Модуль `scripting_api` (JavaScript дій PDF у переглядачі) екстрактор не завантажує. Файл зберігається під серверним ім'ям UUID, а не `originalname`; тимчасовий файл multer видаляється в блоці `finally` за будь-якого результату.
 
 **Канал WebSocket.** SocketAuthMiddleware приймає access-токен лише з поля `auth` handshake. Персональну кімнату `user:{userId}` сервер призначає за `sub` токена, клієнт її не обирає; приєднання до кімнати `course:{courseId}` дозволене лише ролям owner і co_instructor. Строк дії токена перевіряється на кожній події, вхідні події валідуються схемами zod, ліміт — 60 подій/хв на з'єднання. Cross-Site WebSocket Hijacking неможливий: токен не зберігається в cookie, а Socket.io створюється з `cors: false`.
 
@@ -800,15 +828,15 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 
 **Журналювання подій безпеки.** Logger (pino) пише JSON з requestId і приховує шляхи `req.headers.authorization`, `*.password`, `*.newPassword`, `*.refreshToken`, `*.token`, `*.code`; поштова адреса в журналі маскується. У таблицю `audit_log` записуються події безпеки: зміна пароля (`password_reset`) і повторне використання refresh-токена (`token_reuse`) — AuthService через IAuditLogRepository; зміна і вилучення ролей (`role_change`, `revoke`) — CourseService; видалення облікового запису (`delete`, сутність `user`) — PrivacyService. Невдалі входи, відповіді 401, 403, 404 і 429 фіксуються в журналі pino з requestId і `sub`. Docker обмежує журнали контейнера 5 файлами по 10 МБ. Автоматичні сповіщення поза межами MVP: журнали переглядаються вручну.
 
-**Інфраструктура.** Цільова production-конфігурація docker-compose публікує назовні лише порт 443 Reverse Proxy; Backend API, PostgreSQL і Redis доступні лише у внутрішній мережі, тому `X-Forwarded-For` формує лише Reverse Proxy (за появи CDN перед ним змінюється значення `trust proxy`). Caddy отримує сертифікат за ACME-викликом TLS-ALPN-01, який працює лише з портом 443. Redis вимагає пароль і ACL-користувача. Трафік до PostgreSQL і Redis усередині мережі docker не шифрується: цей ризик прийнято, оскільки мережа ізольована на одному хості. Certificate pinning у Mobile App не застосовується через ротацію сертифіката кожні 90 днів. PostgreSQL має три ролі: `recall_migrator` (DDL, міграції Kysely Migrator), `recall_app` (DML для Backend API; у `audit_log` лише INSERT і SELECT) і `recall_worker` (DML на таблиці генерації). Контейнери запускаються від непривілейованого користувача з `read_only: true` (tmpfs для тимчасових файлів multer), `no-new-privileges`, `cap_drop: ALL` і обмеженням `pids`; образи закріплено за digest.
+**Інфраструктура.** Цільова production-конфігурація docker-compose публікує назовні лише порт 443 Reverse Proxy; Backend API, PostgreSQL і Redis доступні лише у внутрішній мережі, тому `X-Forwarded-For` формує лише Reverse Proxy (за появи CDN перед ним змінюється значення `trust proxy`). Caddy отримує сертифікат за ACME-викликом TLS-ALPN-01, який працює лише з портом 443. Redis вимагає пароль і ACL-користувача. Трафік до PostgreSQL і Redis усередині мережі docker не шифрується: цей ризик прийнято, оскільки мережа ізольована на одному хості. Certificate pinning у Mobile App не застосовується через ротацію сертифіката кожні 90 днів. PostgreSQL має три ролі: `recall_migrator` (DDL, міграції Kysely Migrator), `recall_app` (DML для Backend API; у `audit_log` лише INSERT і SELECT) і `recall_worker` (читання вхідних даних генерації, оновлення `generation_jobs` і `attempts`, додавання питань і варіантів, запис `review_states`, видалення `attempt_events`); права видає міграція, ролі створює init-скрипт PostgreSQL з паролями з Docker secrets. Контейнери запускаються від непривілейованого користувача з `read_only: true` (tmpfs для тимчасових файлів multer), `no-new-privileges`, `cap_drop: ALL` і обмеженням `pids`; образи закріплено за digest.
 
-**Ланцюг постачання.** Цільовий конвеєр CI на кожен Pull Request блокує злиття, якщо не пройдено: `npm ci` за lock-файлом; `npm audit --audit-level=high`; Trivy для образів з порогом Critical/High і SBOM CycloneDX; Quality Gate SonarQube Cloud; gitleaks для секретів. GitHub Actions закріплено за SHA, `GITHUB_TOKEN` має мінімальні `permissions`, оновлення залежностей пропонує Dependabot ([SRS-NFR-SEC-09](./srs.md#srs-nfr-sec-09)…[SRS-NFR-SEC-11](./srs.md#srs-nfr-sec-11), [SRS-NFR-SEC-13](./srs.md#srs-nfr-sec-13)).
+**Ланцюг постачання.** Конвеєр CI на кожен Pull Request блокує злиття, якщо не пройдено: `npm ci` за lock-файлом; лінт, перевірка типів JSDoc, dependency-cruiser і перевірка контракту Redocly; тести unit, contract і integration (PostgreSQL з парольною автентифікацією, як у production); `npm audit --audit-level=high`; Trivy для образу з порогом Critical/High і SBOM CycloneDX; gitleaks для секретів. Quality Gate SonarQube Cloud підготовлено окремою задачею, що виконується після налаштування токена. GitHub Actions закріплено за SHA, `GITHUB_TOKEN` має мінімальні `permissions`, оновлення залежностей пропонує Dependabot ([SRS-NFR-SEC-09](./srs.md#srs-nfr-sec-09)…[SRS-NFR-SEC-11](./srs.md#srs-nfr-sec-11), [SRS-NFR-SEC-13](./srs.md#srs-nfr-sec-13)).
 
 **Дані в спокої і на клієнті.** Поля бази даних не шифруються на рівні застосунку: паролі і токени зберігаються лише як хеші, а інші дані захищено доступом до хоста. Резервні копії (щоденний pg_dump і архів тому PDF) шифруються утилітою `age` перед перенесенням на окремий носій. Видалений обліковий запис залишається в резервних копіях до 7 днів ([SRS-NFR-REL-03](./srs.md#srs-nfr-rel-03)); цей строк прийнято як сумісний із правом на видалення. Mobile App зберігає токени в expo-secure-store з класом доступності `WHEN_UNLOCKED_THIS_DEVICE_ONLY`, тому вони не потрапляють у резервну копію iCloud і на інший пристрій ([SRS-NFR-SEC-04](./srs.md#srs-nfr-sec-04)). Universal links верифікуються файлами `assetlinks.json` (Android App Links з `autoVerify`) і `apple-app-site-association`; аналітичних SDK і сервісів crash-reporting у застосунку немає, тому фрагмент `#token=…` не передається третім сторонам. Виявлення root і jailbreak не застосовується.
 
 **Пошта.** SmtpMailSender встановлює з'єднання з `requireTLS: true`: без STARTTLS лист не надсилається, тому атака пониження не розкриває одноразові токени. Домен відправника має записи SPF, DKIM і DMARC.
 
-Чинні файли репозиторію `docker-compose.yml` і `.github/workflows/ci.yml` поки відрізняються від цільової конфігурації; розбіжність записано як задачу етапу реалізації в [13-TBD відкриті питання.md](./engineering/13-TBD%20відкриті%20питання.md).
+Цільову конфігурацію реалізують `docker-compose.prod.yml` і `.github/workflows/ci.yml`. Середовище розробки `docker-compose.yml` спрощене свідомо: порти опубліковано лише на 127.0.0.1, PostgreSQL використовує trust-автентифікацію без паролів (у репозиторії і прикладах немає паролів), листи приймає Mailpit із самопідписаним сертифікатом; `SMTP_TLS_INSECURE` дозволено лише поза production, `requireTLS` не вимикається ([3_implementation.md](./3_implementation.md), підрозділ 3.2).
 
 ## 2.5. Специфікація міжсервісних контрактів та топологія API-маршрутів
 
@@ -965,7 +993,7 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 | API-REQ-48 | PUT | `/me/terms-acceptance` | body: `termsVersion`: string(1…16) | Прийняття поточної версії умов використання | автентифікований | AuthController |
 | API-REQ-49 | GET | `/me/topics` | — | Власний прогрес за темами (дані дерева знань) | автентифікований (порожньо без ролі student) | ProgressController |
 | API-REQ-50 | GET | `/me/attempts` | query `page`: integer(1…100, за замовч. 1); query `limit`: integer(1…100, за замовч. 20) | Історія власних спроб | автентифікований | ProgressController |
-| API-REQ-51 | DELETE | `/me/memberships/{courseId}` | — | Самостійний вихід з курсу (Should) | student, co_instructor | CourseController |
+| API-REQ-51 | DELETE | `/me/memberships/{courseId}` | — | Самостійний вихід з курсу (Should) | автентифікований; роль student або co_instructor перевіряє CourseService (owner → 409 `owner-cannot-leave`, не учасник → 404) | CourseController |
 | API-REQ-52 | POST | `/courses/{courseId}/ownership-transfer` | body: `newOwnerId`: string(uuid), `password`: string(1…128) | Передача власності співвикладачу | owner | CourseController |
 | API-REQ-53 | POST | `/courses/{courseId}/copies` | body: `title`: string(1…200) | Копіювання курсу на новий навчальний рік (Should) | owner | CourseController |
 | API-REQ-54 | DELETE | `/courses/{courseId}/control-events/{controlEventId}` | — | Видалення заходу без залежностей | owner, co_instructor | CourseController |
@@ -1549,7 +1577,7 @@ erDiagram
 | lecture_materials | content_sha256 | bytea | NOT NULL, CHECK (octet_length = 32) | Версія джерела для ключа ідемпотентності |
 | source_tests | control_event_id, course_id | uuid | FK (control_event_id, course_id) → control_events | Зразок належить контрольному заходу ([SRS-FUN-10](./srs.md#srs-fun-10)); доступ лише owner і co-instructor ([SRS-FUN-11](./srs.md#srs-fun-11)) |
 | source_tests | time_limit_minutes | smallint | NOT NULL, CHECK (BETWEEN 1 AND 240) | Ліміт часу зразка для пробного тесту ([SRS-FUN-34](./srs.md#srs-fun-34)) |
-| source_tests | original_name, size_bytes, page_count, text_tokens, content_sha256 | — | Як у lecture_materials | — |
+| source_tests | storage_key, original_name, size_bytes, page_count, text_tokens, content_sha256 | — | Як у lecture_materials | — |
 | source_test_structure | source_test_id, topic_id, question_type | uuid, uuid, question_type | PK зі всіх трьох полів; FK → source_tests CASCADE, topics | Структура зразка «тема × тип» |
 | source_test_structure | question_count | smallint | NOT NULL, CHECK (BETWEEN 1 AND 100) | Кількість питань комбінації |
 | mock_tests | control_event_id | uuid | FK → control_events, UNIQUE | Один опублікований пробний тест на захід ([SRS-FUN-35](./srs.md#srs-fun-35)) |

@@ -10,7 +10,7 @@
 | [1_analysis.md](1_analysis.md) | Розділ 1. Аналіз предметної області та постановка задачі |
 | [2_design.md](2_design.md) | Розділ 2. Обґрунтування архітектурних рішень та проєктування системи: архітектурний стиль і ADR (2.1), C4 Level 1–2 (2.2), C4 Level 3 і взаємодія шарів (2.3), контур безпеки (2.4), контракт і карта маршрутів API (2.5), сценарії використання (2.6), ERD (2.7), алгоритми (2.8), інтеграційний аудит (2.9) |
 | [srs.md](srs.md) | Додаток А. Software Requirements Specification за ISO/IEC/IEEE 29148 (SRS-FUN, SRS-NFR, сценарії верифікації) |
-| [adr/](adr/) | Architecture Decision Records: [ADR-001](adr/0001-choice-of-technology.md) — асинхронна генерація контенту, BullMQ на Redis; [ADR-002](adr/0002-modular-monolith.md) — модульний моноліт за Ports and Adapters |
+| [adr/](adr/) | Architecture Decision Records: [ADR-001](adr/0001-choice-of-technology.md) — асинхронна генерація контенту, BullMQ на Redis; [ADR-002](adr/0002-modular-monolith.md) — модульний моноліт за Ports and Adapters; [ADR-003](adr/0003-repository-structure-and-tooling.md) — структура репозиторію та інструменти розробки backend |
 | [api/openapi.yaml](api/openapi.yaml) | Контракт REST API в OpenAPI 3.0.3: 69 операцій, JWT Bearer, помилки RFC 9457 |
 | [3_implementation.md](3_implementation.md) | Розділ 3. Програмна реалізація та тестування |
 | [4_conclusions.md](4_conclusions.md) | Висновки |

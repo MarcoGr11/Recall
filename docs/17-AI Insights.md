@@ -32,6 +32,7 @@
 > | 25 | ЛР7 | Docs Quality Gate: налаштування markdownlint і Vale в GitHub Actions |
 > | 26 | ЛР7 | Доробки після ЛР7: обсяг пояснювальної записки, єдине джерело SRS, україномовні джерела |
 > | 27 | Після ЛР7 | Рішення автора 25.11.2026 і аналіз прогалин продукту: внесення в документацію |
+> | 28 | Реалізація | Bootstrap бекенду: каркас, база даних, контейнери, тести і CI |
 
 
 ## Запис 1 — Валідація першої теми Retain (15.09.2026)
@@ -4703,6 +4704,224 @@ ERD, специфікацію таблиць і план індексів нав
 Змінені вимоги: SRS-FUN-04, 06, 08, 14, 17…22, 31, 33, 36, 37, 39, 46, 48…50; SRS-NFR-COST-02. Перевірки: інтеграційна звірка ERD ↔ OpenAPI ↔ алгоритми ↔ SRS (35 перевірок, 0 розбіжностей, табл. 2.33), `redocly lint` — 0 помилок і попереджень, 14 діаграм Mermaid компілюються, markdownlint і Vale — 0 помилок, відносні посилання — 0 недійсних.
 
 Оновлені документи: [srs.md](srs.md), [2_design.md](2_design.md), [api/openapi.yaml](api/openapi.yaml), [api/examples/questions-import.csv](api/examples/questions-import.csv), [0_intro.md](0_intro.md), [1_analysis.md](1_analysis.md), [3_implementation.md](3_implementation.md), [16-Календарний план.md](16-Календарний%20план.md), [19-Науковий апарат проєкту.md](19-Науковий%20апарат%20проєкту.md), [22-Аналіз предметної області.md](22-Аналіз%20предметної%20області.md), [proposal.md](proposal.md), [README.md](../README.md), [docs/README.md](README.md), нотатки `engineering/00`–`11`, `13`, `14`, `23`, нові `engineering/15-Регламент оператора.md` і `engineering/figma-todo.md`, модель `assets/uml/recall-use-cases.mdj`. PNG діаграми прецедентів переекспортовує автор зі StarUML.
+
+## Запис 28 — Bootstrap бекенду: каркас, база даних, контейнери і CI (07.12.2026)
+
+**Інструмент:** Claude (Anthropic), сесія Claude Code в репозиторії проєкту. **Дата:** 07.12.2026. **Етап:** реалізація, черга 1 (табл. 3.1). **Гілка:** `chore/backend-bootstrap`.
+
+> **Розподіл ролей.** Автор поставив задачу з восьми етапів, ухвалив рішення на кроці [СТОП] етапу 0
+> (11 пунктів), прийняв етапи 2 і 4 із зауваженнями і поставив дві умови до тестів і seed.
+> Claude (Anthropic) за інструкціями автора виявив суперечності документації, реалізував каркас
+> backend, міграції, контейнери, тести і CI та вніс зміни в документацію. Бізнес-логіку не
+> реалізовано: маршрути повертають 501.
+
+### Внесок автора
+
+- **Постановка.** Каркас без бізнес-логіки; мобільний застосунок не змінювати; справжній Claude API у тестах заборонено; суперечності документації — лише через [СТОП].
+- **Node.js 24 LTS** замість 22: підтримка до 04.2028, строк підтримки 22 закінчується до захисту; оновити «Node.js 22» у документації.
+- **TypeScript 6.0.3** (перевірка JSDoc) і **ESLint 10.16.0**.
+- **Health** — варіант із документації без змін SRS.
+- **Vitest + supertest**, оновити таблицю VER; nock для AnthropicLlmClient.
+- Додати ILlmClient, AnthropicLlmClient, StubLlmClient, GenerationJobHandler, MaintenanceJobHandler у табл. 2.11 і рис. 2.4.
+- `DELETE /me/memberships/{courseId}` — автентифікований доступ, роль перевіряє сервіс; уточнити табл. 2.16.
+- `serviceRoles` для маршрутів без `courseId`; тест звіряє обидва випадки.
+- Порядок AppVersionMiddleware за пропозицією етапу 0, оновити рис. 2.3.
+- commitlint відхиляє `Co-Authored-By:`, «Generated with», «Claude Code», `noreply@anthropic.com`; «Claude API» і `@anthropic-ai/...` дозволені.
+- Середовище розробки: усі чотири пропозиції етапу 0 (порти на 127.0.0.1, опис server в openapi, Mailpit із самопідписаним сертифікатом, `SMTP_TLS_INSECURE` лише поза production).
+- `idempotency_key` — за табл. 2.30 (з `batch_no`), виправити п. 2.1.3.
+- Зміни документації — окремими комітами `docs:` у тій самій гілці.
+- Після етапу 2: підтвердити фактом вилучення `eval` і `new Function` у pdfjs-dist 6; внести в §2.4 резерв rate limiter у пам'яті з обмеженням одного екземпляра; виключити з перевірки `terms-not-accepted` прийняття умов, logout і refresh та покрити тестом.
+- На етапі 3 погодив виправлення документації: розмір `source_tests.storage_key` (§2.7).
+- Після етапу 4: інтеграційні тести в CI — з парольною автентифікацією PostgreSQL, як у production; seed ніколи не виконується при `NODE_ENV=production` і не дублює дані під час повторного `docker compose up` — з тестом.
+
+### Вхідні дані
+
+- Репозиторій на гілці `main` після злиття PR #9: `docs/2_design.md` (§2.1–2.5, 2.7, 2.8), `docs/srs.md`, `docs/adr/*`, `docs/api/openapi.yaml` (69 операцій), нотатки 09, 13, 14, `CLAUDE.md`.
+
+> [!quote]- Використаний промпт (розгорнути)
+> ```text
+> Репозиторій ~/WebstormProjects/Recall. Задача: ПІДГОТУВАТИ БЕКЕНД ДО РОЗРОБКИ — каркас за
+> архітектурою з документації, БД, Docker, тести, CI. БІЗНЕС-ЛОГІКУ НЕ РЕАЛІЗОВУВАТИ:
+> сервіси Core — заглушки, усі маршрути — 501. Мобільний застосунок НЕ чіпати.
+>
+> ДЖЕРЕЛА ПРАВДИ (прочитай перед стартом): docs/2_design.md (§2.1, 2.2, 2.3, 2.4, 2.5, 2.7, 2.8),
+> docs/srs.md, docs/adr/*, docs/api/openapi.yaml (69 операцій), docs/engineering/14-DevOps,
+> docs/engineering/13-TBD (задачі "етап реалізації" щодо compose і CI), CLAUDE.md.
+> Документ суперечить сам собі — [СТОП], не вибирай мовчки.
+> ПРАВИЛА: CLAUDE.md (автор лише MarcoGr11 <babunbogdan@gmail.com>, без Co-Authored-By і
+> згадок Claude/Anthropic; Conventional Commits; гілка + PR; синхронізація docs; AI Insights —
+> новий запис, "Внесок автора" лише з моїх відповідей). src/backend змінювати ДОЗВОЛЕНО.
+> Версії пакетів — актуальні стабільні (npm view), точні версії без ^, lock-файл.
+> [СТОП] = покажи результат і пропозицію, чекай відповіді.
+>
+> ЕТАП 0. git status (незакомічене — покажи і зупинись); git checkout main; git pull
+> (PR #9 має бути злитий — перевір); гілка chore/backend-bootstrap.
+> Підтверди мені (значення за замовчуванням): Node 22 LTS; JavaScript ESM з JSDoc + tsc --noEmit
+> (checkJs) як перевірка; Vitest + supertest; ESLint 9 flat + Prettier; husky + lint-staged +
+> commitlint з власним правилом, що відхиляє "Co-Authored-By", "Claude", "Anthropic",
+> "Generated with"; npm workspaces у корені (src/backend зараз, src/frontend пізніше). [СТОП]
+>
+> ЕТАП 1. Корінь: package.json (workspaces, скрипти dev, lint, format, test, test:integration,
+> db:migrate, db:seed, db:reset, depcruise, typecheck, openapi:lint), .nvmrc, .editorconfig,
+> .gitattributes, .prettierrc, eslint.config.js, husky, commitlint. .gitignore: .env* крім
+> .env.example, coverage, node_modules.
+>
+> ЕТАП 2. Каркас src/backend за C4 L3 (§2.3; назви — з таблиці компонентів 2.11, не вигадуй):
+> видали старі заглушки (routes/scenarios, test-results, controllers з TODO).
+> src/backend/src/
+>   config/env.js — zod-схема всіх змінних; fail-fast: відсутня змінна, JWT_SECRET < 32 байт,
+>     порожній ALLOWED_EMAIL_DOMAINS → процес не стартує
+>   inbound/http/ — app.js з конвеєром middleware у порядку рис. 2.3 (RequestContext, helmet,
+>     IpRateLimiter, ліміти тіла 100 КБ JSON, JwtAuth, UserRateLimiter, CourseRoleGuard,
+>     Validation zod .strict(), ErrorHandler RFC 9457, перевірка X-App-Version → 426);
+>     routes/ — реєстр із ОБОВ'ЯЗКОВОЮ декларацією доступу (public | authenticated |
+>     requireCourseRole(...)); маршрут без декларації — помилка старту
+>   inbound/socket/ — SocketAuthMiddleware (токен лише з handshake auth), кімнати user:{id}
+>   core/ — modules/<module>/ (сервіси-заглушки), ports/ (інтерфейси JSDoc), domain/ — ЧИСТІ
+>     функції зі сигнатурами і JSDoc, тіло throw NotImplemented: sm2, qualityScorer,
+>     planAllocator, mastery, jaccard; errors/ — каталог типів помилок з openapi
+>   outbound/ — db/ (Kysely + pg, PgTransactionManager з AsyncLocalStorage, Pg*Repository-
+>     заглушки), queue/ (BullMQ), llm/ (AnthropicLlmClient: @anthropic-ai/sdk, maxRetries: 0,
+>     модель з env; StubLlmClient — детермінований фейк, за замовчуванням), mail/ (SmtpMailSender
+>     nodemailer requireTLS; ConsoleMailSender), pdf/ (PdfjsTextExtractor у worker_threads,
+>     isEvalSupported: false), storage/ (том файлів)
+>   composition/ — createCore(adapters), api.js, worker.js, migrate.js
+> - УСІ 69 операцій з openapi.yaml зареєстровані з декларацією доступу (з x-roles) і повертають
+>   501 problem+json "not-implemented". Тест: маршрути ↔ openapi 1:1 і ↔ x-roles.
+> - GET /api/v1/health (liveness) і readiness (PostgreSQL, Redis) через HealthService.
+> - Swagger UI на /api/docs лише при NODE_ENV != production.
+> - pino з redact шляхів з §2.4, requestId у кожному записі.
+> - Worker: черги generation і maintenance (repeatable щохвилини, заглушка),
+>   queue.setGlobalConcurrency(2), BudgetGuard-заглушка (глобальний і на курс).
+> - dependency-cruiser: Inbound → Core → Ports ← Outbound; Core не імпортує express, socket.io,
+>   kysely, pg, bullmq, nodemailer, @anthropic-ai/sdk. ESLint: заборона sql.raw.
+> [СТОП] — дерево src/backend і вивід npm run depcruise.
+>
+> ЕТАП 3. БД: міграції Kysely, що реалізують ERD §2.7 ПОВНІСТЮ (усі 26 таблиць, ENUM, CHECK,
+> FK з ON DELETE, усі індекси включно з частковими). Ролі recall_migrator / recall_app /
+> recall_worker з мінімальними правами (§2.4), init-скрипт. Скрипт звірки БД після міграції ↔
+> §2.7 ↔ enum-и openapi — 0 розбіжностей, інакше [СТОП]. Seed для dev: курс, 2 викладачі,
+> 5 студентів (домен з ALLOWED_EMAIL_DOMAINS), теми, контрольні заходи (один курс — завершений,
+> щоб був режим підтримки), approved-питання. db:reset лише dev.
+>
+> ЕТАП 4. Docker: Dockerfile (multi-stage, node:22-alpine, non-root, healthcheck; один образ для
+> api і worker). docker-compose.yml (dev): postgres:16, redis:7 (appendonly yes,
+> maxmemory-policy noeviction), migrate (одноразовий, service_completed_successfully), api,
+> worker, Mailpit, healthchecks, томи. docker-compose.prod.yml — цільова конфігурація §2.4
+> (Caddy, лише 443, мережі edge/internal, read_only, cap_drop: ALL, no-new-privileges, ліміти,
+> Docker secrets, ролі PostgreSQL, Backup Job). .env.example — кожна змінна з коментарем,
+> LLM_PROVIDER=stub, ANTHROPIC_API_KEY порожній, BUDGET_DAILY_USD=2, BUDGET_COURSE_DAILY_USD=0.5.
+> Закрий у 13-TBD задачі щодо compose.
+>
+> ЕТАП 5. Тести: Vitest unit (domain, сервіси з фейковими портами), integration (реальні
+> PostgreSQL/Redis), contract (кожна відповідь валідується за openapi.yaml). Хелпери: фабрики
+> даних, тестовий createCore, очищення БД між тестами. Справжній Claude API у тестах заборонено.
+>
+> ЕТАП 6. CI: переписати .github/workflows/ci.yml — lint + typecheck + depcruise; unit;
+> integration (services postgres:16, redis:7); contract; redocly lint; npm audit --audit-level=high;
+> gitleaks; Docker build + Trivy (HIGH) + SBOM CycloneDX (артефакт). SonarQube — job підготувати,
+> але вимкнений до появи SONAR_TOKEN (опиши мені кроки). Actions за SHA, мінімальні permissions,
+> кеш npm. .github/dependabot.yml (npm, github-actions, docker). docs-linter.yml не чіпати.
+> Закрий у 13-TBD задачі щодо CI.
+>
+> ЕТАП 7. Документація: кореневий README "Швидкий старт" (≤ 6 команд); CONTRIBUTING.md (гілки,
+> коміти, PR-чекліст); ADR-003 "Структура репозиторію та інструменти розробки" (коротко, з
+> альтернативами); docs/3_implementation.md — підрозділ про інфраструктуру; оновити 09, 13-TBD,
+> 14-DevOps; AI Insights — запис "Bootstrap бекенду".
+>
+> ЕТАП 8. Перевірка з чистого клону в /tmp: npm ci → cp .env.example .env → docker compose up →
+> health/readiness OK, міграції і seed є, /api/docs відкривається, Mailpit приймає лист →
+> npm test (усі рівні), lint, depcruise, typecheck — зелені. PR "chore: bootstrap backend
+> skeleton, database and CI", CI зелений, НЕ зливати.
+> Звіт: посилання на PR і статус CI; дерево src/backend (2 рівні); версії ключових пакетів;
+> команди запуску; мої рішення з етапу 0; що лишилось мені вручну;
+> ПРОСТИМИ СЛОВАМИ — що де лежить у бекенді і навіщо (мені це захищати).
+> ```
+
+> [!quote]- Перша версія: звіт етапу 0 з рекомендаціями (розгорнути)
+> ## Етап 0 — [СТОП]
+>
+> **Стан:** робоче дерево чисте, `main` актуальний, PR #9 злитий (07.12.2026 10:34 UTC), гілку `chore/backend-bootstrap` створено. Прочитано §2.1–2.5, 2.7, 2.8, srs.md (NFR і VER), ADR, 09, 13-TBD, 14-DevOps, openapi.yaml: 69 операцій, у 53 з них є `x-roles`.
+>
+> ### Значення за замовчуванням (прошу підтвердити)
+>
+> | Пункт | Ваше значення | Що з'ясовано | Рекомендація |
+> |---|---|---|---|
+> | Node | 22 LTS | Зараз LTS — 26.x (Active). Для 22 — лише maintenance до 30.04.2027; у документації скрізь «Node.js 22» | Лишити **22.23.5**, як у документації. Ризик EOL до захисту зафіксувати в 13-TBD |
+> | JS ESM + JSDoc + `tsc --noEmit` | ✔ | `typescript@latest` = 7.0.2 (нативний порт, у ньому частину JSDoc-синтаксису прибрано) | **typescript 6.0.3** — остання версія з повною підтримкою checkJs |
+> | ESLint 9 flat | 9 | Актуальна стабільна — 10.16.0 (теж flat) | **ESLint 10.16.0**, бо в завданні сказано «актуальні стабільні». Інакше — 9.39.5 |
+> | Vitest + supertest | ✔ | vitest 5.1.2, supertest 7.3.2 | ✔ (див. суперечність №2) |
+> | husky + lint-staged + commitlint | ✔ | див. №7 | ✔ |
+> | npm workspaces | ✔ | — | ✔ |
+>
+> ### Суперечності
+>
+> 1. **Health.** У завданні: `GET /api/v1/health` (liveness) плюс readiness. У документації (SRS-NFR-OBS-02, табл. 2.11, §2.5.3, ряд. 988) інакше:
+>    - один `GET /health` **поза** контрактом REST, доступний лише у внутрішній мережі;
+>    - відповідає 200 або 503 залежно від PostgreSQL, стан Redis — у полі `queue`;
+>    - у worker окремий `/health`, який вимагає і PostgreSQL, і Redis.
+>
+>    → Рекомендую варіант із документації, тоді документи міняти не треба. Якщо потрібні liveness і readiness, доведеться змінити SRS-NFR-OBS-02 і 2.11.
+> 2. **Тестовий інструмент.** У srs.md VER-05…VER-27 записано «Jest + Supertest / nock», ви обрали Vitest. → Оновити VER-таблицю (Vitest + supertest). Для `AnthropicLlmClient` використати nock (там про нього пишуть ADR-001 і VER-05), `StubLlmClient` — для dev і unit-тестів.
+> 3. **Порт LLM відсутній у §2.3.** У табл. 2.11 і на рис. 2.4 немає ні порту, ні `AnthropicLlmClient`/`StubLlmClient`: компоненти worker на рівні L3 не описано. → Додати назви `ILlmClient`, `AnthropicLlmClient`, `StubLlmClient`, `MaintenanceJobHandler` (вже згаданий у §2.3.2), `GenerationJobHandler` і рядки в 2.11.
+> 4. **`DELETE /me/memberships/{courseId}`.** В openapi немає `x-roles`, а табл. 2.14/2.16 кажуть «student, co_instructor». Якщо поставити guard на ці ролі, owner отримає 403 замість 409 `owner-cannot-leave` з каталогу помилок. → Декларація `authenticated`, роль перевіряє сервіс. Формулювання в 2.16 уточнити.
+> 5. **Маршрути з `x-roles: [student]` без `courseId`** (`/attempts/*`, `/me/daily-plan`). CourseRoleGuard тут не застосовний, документація каже, що роль перевіряє Core. → Декларація `authenticated({ serviceRoles: ['student'] })`. Тест звіряє: `requireCourseRole` ↔ `x-roles` для шляхів із `{courseId}`, `serviceRoles` ↔ `x-roles` для решти.
+> 6. **Місце AppVersionMiddleware.** Його немає на рис. 2.3, і він робить дві різні перевірки. → Пропоную:
+>    - 426 (версія клієнта) — одразу після IpRateLimiter, до BodyParser;
+>    - 403 `terms-not-accepted` — після JwtAuth (поки заглушка);
+>    - UploadMiddleware (multer) з рис. 2.3 підключити до multipart-маршрутів;
+>    - рис. 2.3 оновити.
+> 7. **commitlint і слово «Claude».** Якщо відхиляти «Claude» і «Anthropic» скрізь, заблокуються легітимні коміти на кшталт `feat: add Claude API adapter` або `chore: bump @anthropic-ai/sdk`. → Відхиляти трейлери `Co-Authored-By:`, фразу `Generated with`, `Claude Code` і `noreply@anthropic.com`. «Claude API» і `@anthropic-ai/...` дозволити.
+> 8. **Dev-оточення.** Тут три розбіжності:
+>    - openapi `servers` вказує dev-адресу «localhost:8080 через Caddy», а в dev compose Caddy немає;
+>    - SmtpMailSender має `requireTLS: true`, а Mailpit за замовчуванням працює без TLS;
+>    - 13-TBD вимагає прибрати публікацію портів (це ціль для prod).
+>
+>    → Пропоную:
+>    - у dev публікувати api, PostgreSQL, Redis і Mailpit лише на `127.0.0.1`, у prod — тільки 443 через Caddy;
+>    - опис server в openapi змінити на `localhost:3000`;
+>    - Mailpit запускати з самопідписаним сертифікатом (`sans:`);
+>    - додати змінну `SMTP_TLS_INSECURE=true`, яку схема env забороняє при `NODE_ENV=production`; `requireTLS` лишається true.
+>
+> Дрібниці, які виправлю без окремого рішення: у 2.1.3 формула `idempotency_key` без `batch_no`, а в табл. 2.30 — з ним (беру 2.30). Застарілий `docker-compose.yml` у корені буде переписано.
+>
+> Приймаєте рекомендації за всіма пунктами, щоб я почав етап 1, чи дасте свої відповіді по окремих пунктах?
+
+### Рішення щодо зауважень
+
+| Зауваження | Рішення автора | Що змінено |
+| --- | --- | --- |
+| Етап 0, п. 1: Node 22 у документації, EOL до захисту | Node.js 24 LTS | Docker-образ `node:24-alpine`, `engines`, §2.2, нотатки 09 і 14, README; запис 13-TBD |
+| Етап 0, п. 2: Jest у таблиці VER | Vitest + supertest, nock | srs.md VER-05…VER-27 (Jest лишився для React Native у VER-15); запис 13-TBD |
+| Етап 0, п. 3: компоненти worker відсутні на рівні L3 | Додати | Табл. 2.11, рис. 2.4 |
+| Етап 0, п. 4: `DELETE /me/memberships` без `x-roles` | Роль перевіряє сервіс | Табл. 2.16; запис 13-TBD |
+| Етап 0, п. 5: маршрути student без `courseId` | `serviceRoles` | Реєстр маршрутів, тест відповідності `x-roles`; §2.4 |
+| Етап 0, п. 6: місце AppVersionMiddleware | Прийнято | Рис. 2.3, табл. 2.11 (окремий рядок TermsAcceptedCheck) |
+| Етап 0, п. 7: commitlint блокує «Claude API» | Лише рядки атрибуції | `commitlint.config.js` |
+| Етап 0, п. 8: середовище розробки | Усі чотири пропозиції | `docker-compose.yml`, `.env.example`, openapi `servers`, §2.4 |
+| `idempotency_key` без `batch_no` у п. 2.1.3 | За табл. 2.30 | П. 2.1.3 |
+| Доказ вилучення `eval` у pdfjs-dist | Підтвердити фактом | §2.4, табл. 2.11, нотатка 10; запис 13-TBD: `isEvalSupported` вилучено у 5.7.284 (pull request mozilla/pdf.js #21005), 0 збігів `eval(` і `new Function(` у збірках 6.5.438 |
+| Резерв rate limiter у пам'яті | Внести обмеження | §2.4, історія змін ADR-002 |
+| Виключення `terms-not-accepted` | Додати тест | Тест маршрутів прийняття умов, logout і refresh |
+| Розмір `source_tests.storage_key` не задано в §2.7 | Виправити документацію | §2.7 |
+| Парольна автентифікація PostgreSQL у CI | Обов'язково | Job `integration`: ролі з випадковими паролями init-скриптом `docker/postgres/initdb/10-roles.sh` |
+| Seed у production і повторний запуск | Тест | Заборона в `config/env.js` і `seed()`, пропуск за наявних користувачів; `tests/integration/seed.test.js` |
+
+### Знахідки, виявлені під час реалізації
+
+| Знахідка | Що змінено |
+| --- | --- |
+| Сервіс `migrate` у production не проходив перевірку `MAIL_TRANSPORT` | Перевірку обмежено ролями `api` і `worker`, тест у `env.test.js` |
+| Trivy: HIGH у пакеті tar, вбудованому в npm базового образу | npm і corepack вилучено з фінального шару образу |
+| npm audit: HIGH у `ws` через невикористаний `socket.io-client` | Залежність вилучено |
+| gitleaks: фіктивні токени в прикладах openapi (коміт `d308cbe`) | Відбитки внесено в `.gitleaksignore` |
+| MaintenanceJobHandler у табл. 2.11 посилався на SRS-FUN-80 | Замінено на SRS-FUN-49 (строк зберігання подій антисписування) |
+
+### Фінальна версія
+
+Каркас `src/backend` (шари і модулі ADR-002, 69 операцій з декларацією доступу, відповідь 501), 26 таблиць і 14 ENUM з правами трьох ролей PostgreSQL (`npm run db:verify` — 0 розбіжностей), один образ і два стеки Docker Compose, три рівні тестів Vitest, конвеєр CI з gitleaks, Trivy і SBOM. Структуру й інструменти зафіксовано в [ADR-003](adr/0003-repository-structure-and-tooling.md), інфраструктуру описано в підрозділі 3.2 [3_implementation.md](3_implementation.md).
+
+Оновлені документи: [2_design.md](2_design.md), [srs.md](srs.md), [api/openapi.yaml](api/openapi.yaml), [3_implementation.md](3_implementation.md), [adr/0002-modular-monolith.md](adr/0002-modular-monolith.md), [adr/0003-repository-structure-and-tooling.md](adr/0003-repository-structure-and-tooling.md), [README.md](../README.md), [CONTRIBUTING.md](../CONTRIBUTING.md), [docs/README.md](README.md), нотатки 09, 10, 13, 14.
 
 ## Пов'язано
 

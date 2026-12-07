@@ -2,26 +2,34 @@
 
 ## Контейнеризація — Docker + docker-compose
 
-Сервіси в `docker-compose.yml`:
+Один образ `src/backend/Dockerfile` (multi-stage, `node:24-alpine`, користувач `node`, у фінальному шарі немає npm і corepack) запускає всі процеси backend; процес обирає команда контейнера.
 
-- `backend` (Node.js + Express)
-- `postgres` (БД)
-- `redis` (черга)
-- (опційно) `worker` — окремий контейнер для обробки черги генерації, якщо винести з основного backend-процесу
+Сервіси `docker-compose.yml` (середовище розробки, реалізовано 07.12.2026):
 
-Навіщо: відтворюваність середовища, легкий локальний запуск (`docker-compose up`), підготовка до подальшого розгортання на сервері.
+- `postgres` (PostgreSQL 16) — ролі `recall_migrator`, `recall_app`, `recall_worker` і база `recall_test` створює скрипт `docker/postgres/initdb/10-roles.sh`
+- `redis` (Redis 7, черга і лічильники лімітів)
+- `mailpit` — перехоплення листів, STARTTLS із самопідписаним сертифікатом
+- `migrate` — одноразовий: міграції Kysely і демонстраційні дані (seed)
+- `api` (Backend API, Express) і `worker` (Generation Worker, BullMQ) — окремі контейнери з одного образу
+
+Production-стек `docker-compose.prod.yml` додає `caddy` (Reverse Proxy) і `backup` (Backup Job) і не містить Mailpit та seed.
+
+Навіщо: відтворюваність середовища, локальний запуск однією командою (`docker compose up`), та сама збірка образу для розробки, CI і розгортання.
 
 ## CI/CD — GitHub Actions
 
-Базовий конвеєр `.github/workflows/ci.yml`, що запускається на кожен push/PR:
+Конвеєр `.github/workflows/ci.yml` (реалізовано 07.12.2026) запускається на push і Pull Request у `main`; GitHub Actions закріплено за SHA, `GITHUB_TOKEN` має `permissions: contents: read`, оновлення залежностей і actions пропонує Dependabot. Завдання:
 
-1. Встановлення залежностей
-2. Лінт (ESLint)
-3. Тести (базові unit-тести backend — наприклад, логіка SM-2-розрахунку, парсинг JSON від LLM)
+1. `static` — `npm ci` за lock-файлом, ESLint, перевірка типів `tsc` (JSDoc), dependency-cruiser (правило залежностей шарів і межі модулів), Redocly lint для `docs/api/openapi.yaml`
+2. `audit` — `npm audit --audit-level=high`
+3. `unit` — модульні тести Vitest; зовнішня мережа заблокована nock, Claude API — заглушка
+4. `contract` — кожна відповідь каркаса перевіряється ajv за схемою `docs/api/openapi.yaml`
+5. `integration` — PostgreSQL 16 і Redis 7 як service-контейнери; автентифікація PostgreSQL за паролем (SCRAM-SHA-256, як у production), тести під ролями `recall_migrator`, `recall_app`, `recall_worker`; міграції вперед і назад, привілеї ролей, ідемпотентність і заборона seed у production
+6. `gitleaks` — пошук секретів в історії комітів
+7. `image` — збірка образу, Trivy (Critical/High блокують злиття), SBOM CycloneDX як артефакт збірки
+8. `sonarqube` — Quality Gate SonarQube Cloud; виконується після додавання секрету `SONAR_TOKEN` ([[13-TBD відкриті питання]])
 
-Навіщо: демонструє інженерну культуру (Conventional Commits + CI), пряма вимога рубрики ЛР№1 щодо "історії комітів, що демонструє культуру роботи з Git".
-
-Цільовий конвеєр (оновлено 24.11.2026, підрозділ 2.4 [2_design.md](../2_design.md)): кожен Pull Request блокується, якщо не пройдено `npm ci` за lock-файлом, лінт, тести, `npm audit --audit-level=high`, Trivy для образів (Critical/High) зі SBOM CycloneDX, Quality Gate SonarQube Cloud і gitleaks; GitHub Actions закріплено за SHA, `GITHUB_TOKEN` має мінімальні `permissions`, оновлення залежностей пропонує Dependabot ([SRS-NFR-SEC-09](../srs.md#srs-nfr-sec-09)…[SRS-NFR-SEC-11](../srs.md#srs-nfr-sec-11), [SRS-NFR-SEC-13](../srs.md#srs-nfr-sec-13)). Чинний `ci.yml` містить лише встановлення залежностей, лінт і тести; доповнення — задача етапу реалізації ([[13-TBD відкриті питання]]).
+Навіщо: демонструє інженерну культуру (Conventional Commits + CI), пряма вимога рубрики ЛР№1 щодо "історії комітів, що демонструє культуру роботи з Git"; реалізує [SRS-NFR-SEC-09](../srs.md#srs-nfr-sec-09)…[SRS-NFR-SEC-11](../srs.md#srs-nfr-sec-11), [SRS-NFR-SEC-13](../srs.md#srs-nfr-sec-13) (підрозділ 2.4 [2_design.md](../2_design.md)).
 
 ## Черга повідомлень — Redis + BullMQ
 
@@ -42,11 +50,11 @@
 - Backup Job: щоденний pg_dump і архів тому File Storage, зашифровані утилітою `age`, на окремий фізичний носій, зберігання 7 днів
 - Мережа (оновлено 24.11.2026, підрозділ 2.4 [2_design.md](../2_design.md)): назовні опубліковано лише порт 443 Reverse Proxy; backend, worker, PostgreSQL і Redis без `ports`; сертифікат — ACME TLS-ALPN-01; Redis з `requirepass` і ACL-користувачем
 - Секрети (`JWT_SECRET`, паролі PostgreSQL і Redis, `ANTHROPIC_API_KEY`, облікові дані SMTP) — Docker secrets; значень за замовчуванням немає ([SRS-NFR-SEC-13](../srs.md#srs-nfr-sec-13))
-- Ролі PostgreSQL: `recall_migrator` (DDL, сервіс `migrate`), `recall_app` (DML для backend; `audit_log` — лише INSERT і SELECT), `recall_worker` (DML на таблиці генерації)
+- Ролі PostgreSQL: `recall_migrator` (DDL, сервіс `migrate`), `recall_app` (DML для backend; `audit_log` — лише INSERT і SELECT), `recall_worker` (SELECT вхідних даних; SELECT і UPDATE `generation_jobs` і `attempts`; SELECT і INSERT `questions` і `question_options`; SELECT, INSERT і UPDATE `review_states`; SELECT і DELETE `attempt_events`)
 - Контейнери: непривілейований користувач, `read_only: true` з tmpfs для тимчасових файлів, `security_opt: no-new-privileges`, `cap_drop: ALL`, `pids_limit`; образи закріплено за digest; журнали — драйвер `json-file` з `max-size: 10m`, `max-file: 5`
-- Чинний `docker-compose.yml` відкриває порти 3000, 5432 і 6379, не містить Reverse Proxy і задає `JWT_SECRET` за замовчуванням; приведення до цільової конфігурації — задача етапу реалізації ([[13-TBD відкриті питання]])
+- Реалізація (07.12.2026): `docker-compose.prod.yml` — цільова конфігурація; `docker-compose.yml` — середовище розробки: порти лише на 127.0.0.1 (PostgreSQL — 5433 на хості), Mailpit із самопідписаним сертифікатом для STARTTLS, сервіс `migrate` додатково заповнює демонстраційні дані ([[13-TBD відкриті питання]])
 - CI: dependency-cruiser перевіряє правило залежностей шарів і межі модулів
-- Reverse Proxy (Caddy): `request_body max_size 11MB`, стиснення відповідей `encode gzip`, журнал доступу без query-рядка; шлях `/health` назовні не публікується (healthcheck docker-compose звертається до backend у внутрішній мережі); статичні сторінки universal link віддаються з `Referrer-Policy: no-referrer`
+- Reverse Proxy (Caddy): `request_body max_size 11MB`, стиснення відповідей `encode gzip`, журнал доступу без query-рядка; шлях `/health` назовні не публікується (healthcheck docker-compose звертається до backend у внутрішній мережі); статичні сторінки universal link віддаються з `Referrer-Policy: no-referrer` (додаються разом із мобільним клієнтом)
 - Backend API: `trust proxy` = 1 (довіра лише Reverse Proxy для `X-Forwarded-For`)
 - Перевірка доступності — cron хоста раз на 5 хв, лист оператору після двох невдалих перевірок ([SRS-NFR-OBS-03](../srs.md#srs-nfr-obs-03)); ручні дії оператора і SQL-сценарії — [[15-Регламент оператора]]
 - Демонстрація і юзабіліті-тестування — локальне розгортання на ноутбуці автора з Mailpit для листів (рішення автора 25.11.2026, GAP-52)

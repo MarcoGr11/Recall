@@ -1,0 +1,234 @@
+# Production (§2.2.2, §2.4, 14-DevOps): один хост, назовні лише порт 443 (Caddy).
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+# Секрети — файли каталогу secrets/ (не в git), у контейнерах — /run/secrets/<ім'я>:
+#   jwt_secret, postgres_password, recall_migrator_password, recall_app_password,
+#   recall_worker_password, migrator_database_url, app_database_url, worker_database_url,
+#   redis_password, redis_url, smtp_password, anthropic_api_key.
+# Значень за замовчуванням для секретів немає (SRS-NFR-SEC-13).
+name: recall-prod
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '5'
+
+x-backend: &backend
+  <<: *hardening
+  build:
+    context: .
+    dockerfile: src/backend/Dockerfile
+  image: recall-backend:${RECALL_VERSION:-local}
+  tmpfs: [/tmp]
+
+x-backend-env: &backend-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  REDIS_URL_FILE: /run/secrets/redis_url
+  ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:?}
+  FILE_STORAGE_DIR: /data/files
+  MAIL_TRANSPORT: smtp
+  SMTP_HOST: ${SMTP_HOST:?}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+  SMTP_FROM: ${SMTP_FROM:?}
+  BUDGET_DAILY_USD: ${BUDGET_DAILY_USD:-2}
+  BUDGET_COURSE_DAILY_USD: ${BUDGET_COURSE_DAILY_USD:-0.5}
+
+services:
+  caddy:
+    <<: *hardening
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    cap_add: [NET_BIND_SERVICE]
+    ports:
+      - 443:443
+    environment:
+      RECALL_DOMAIN: ${RECALL_DOMAIN:?}
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    tmpfs: [/tmp]
+    networks: [edge]
+    depends_on:
+      api:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { cpus: '0.25', memory: 128M, pids: 100 }
+
+  postgres:
+    <<: *hardening
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    user: '70:70'
+    environment:
+      POSTGRES_DB: recall
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      RECALL_MIGRATOR_PASSWORD_FILE: /run/secrets/recall_migrator_password
+      RECALL_APP_PASSWORD_FILE: /run/secrets/recall_app_password
+      RECALL_WORKER_PASSWORD_FILE: /run/secrets/recall_worker_password
+    secrets:
+      [postgres_password, recall_migrator_password, recall_app_password, recall_worker_password]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+    tmpfs: [/tmp, /var/run/postgresql]
+    networks: [internal]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres -d recall]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits: { cpus: '1', memory: 2G, pids: 100 }
+
+  redis:
+    <<: *hardening
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    user: '999:1000'
+    entrypoint: [/bin/sh, /usr/local/bin/start-redis.sh]
+    secrets: [redis_password]
+    volumes:
+      - ./docker/redis/start.sh:/usr/local/bin/start-redis.sh:ro
+      - redisdata:/data
+    tmpfs: [/tmp]
+    networks: [internal]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - REDISCLI_AUTH="$$(cat /run/secrets/redis_password)" redis-cli --user recall ping | grep -q PONG
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    deploy:
+      resources:
+        limits: { cpus: '0.25', memory: 256M, pids: 100 }
+
+  migrate:
+    <<: *backend
+    restart: 'no'
+    command: [node, src/composition/migrate.js]
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL_FILE: /run/secrets/migrator_database_url
+    secrets: [migrator_database_url]
+    networks: [internal]
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { cpus: '0.5', memory: 256M, pids: 100 }
+
+  api:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      DATABASE_URL_FILE: /run/secrets/app_database_url
+      JWT_SECRET_FILE: /run/secrets/jwt_secret
+      MIN_APP_VERSION: ${MIN_APP_VERSION:?}
+      UV_THREADPOOL_SIZE: 4
+    secrets: [app_database_url, jwt_secret, redis_url, smtp_password]
+    volumes:
+      - files:/data/files
+    # edge — доступ Caddy і вихід до SMTP; internal — PostgreSQL і Redis.
+    networks: [edge, internal]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { cpus: '1.5', memory: 768M, pids: 200 }
+
+  worker:
+    <<: *backend
+    command: [node, src/composition/worker.js]
+    environment:
+      <<: *backend-env
+      DATABASE_URL_FILE: /run/secrets/worker_database_url
+      WORKER_HEALTH_PORT: 3001
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_MODEL: ${LLM_MODEL:-claude-haiku-5-5}
+      ANTHROPIC_API_KEY_FILE: /run/secrets/anthropic_api_key
+    secrets: [worker_database_url, redis_url, smtp_password, anthropic_api_key]
+    volumes:
+      - files:/data/files:ro
+    # edge — вихід до Claude API; порт не публікується.
+    networks: [edge, internal]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3001/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))
+      interval: 15s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits: { cpus: '1', memory: 512M, pids: 100 }
+
+  backup:
+    <<: *hardening
+    build: ./docker/backup
+    image: recall-backup:${RECALL_VERSION:-local}
+    environment:
+      AGE_RECIPIENT: ${AGE_RECIPIENT:?}
+    secrets: [migrator_database_url]
+    volumes:
+      - files:/data/files:ro
+      # Окремий фізичний носій; каталог доступний на запис UID 70.
+      - ${BACKUP_DIR:?}:/backup
+    tmpfs: [/tmp]
+    networks: [internal]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits: { cpus: '0.5', memory: 256M, pids: 100 }
+
+networks:
+  edge:
+  internal:
+    internal: true
+
+volumes:
+  pgdata:
+  redisdata:
+  files:
+  caddy_data:
+  caddy_config:
+
+secrets:
+  jwt_secret: { file: ./secrets/jwt_secret }
+  postgres_password: { file: ./secrets/postgres_password }
+  recall_migrator_password: { file: ./secrets/recall_migrator_password }
+  recall_app_password: { file: ./secrets/recall_app_password }
+  recall_worker_password: { file: ./secrets/recall_worker_password }
+  migrator_database_url: { file: ./secrets/migrator_database_url }
+  app_database_url: { file: ./secrets/app_database_url }
+  worker_database_url: { file: ./secrets/worker_database_url }
+  redis_password: { file: ./secrets/redis_password }
+  redis_url: { file: ./secrets/redis_url }
+  smtp_password: { file: ./secrets/smtp_password }
+  anthropic_api_key: { file: ./secrets/anthropic_api_key }

@@ -1,7 +1,7 @@
 # Recall
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Node.js-22-339933?logo=nodedotjs&logoColor=white" alt="Node.js" />
+  <img src="https://img.shields.io/badge/Node.js-24_LTS-339933?logo=nodedotjs&logoColor=white" alt="Node.js" />
   <img src="https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white" alt="Express" />
   <img src="https://img.shields.io/badge/React_Native-Expo-61DAFB?logo=react&logoColor=black" alt="React Native" />
   <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL" />
@@ -62,38 +62,66 @@ Recall — кросплатформна клієнт-серверна систе
 
 | Категорія | Технології |
 | --- | --- |
-| **Backend** | Node.js · Express · Socket.IO · JWT |
+| **Backend** | Node.js 24 LTS (ESM, JSDoc + `tsc`) · Express 5 · Socket.IO · JWT · zod · pino |
 | **БД / черги** | PostgreSQL 16 (Kysely) · Redis 7 · BullMQ |
 | **Frontend** | React Native (Expo) |
 | **Інтеграції** | Claude API (Claude Haiku 5.5) — генерація тестів за лекціями і тренувальних питань за зразками |
-| **Інфраструктура** | Docker · docker-compose · GitHub Actions (CI) |
+| **Тестування** | Vitest · supertest · nock (заглушка Claude API) · ajv (контракт OpenAPI) |
+| **Інфраструктура** | Docker · Docker Compose · Caddy · GitHub Actions (CI: лінт, тести, npm audit, gitleaks, Trivy, SBOM) |
 
 ## Структура репозиторію
 
 ```text
 Recall/
 ├── src/
-│   ├── backend/    # API-сервер
-│   └── frontend/   # мобільний застосунок (React Native, Expo)
-└── docs/           # пояснювальна записка, srs.md, adr/, api/
+│   ├── backend/            # Backend API і Generation Worker (npm workspace)
+│   │   ├── src/
+│   │   │   ├── inbound/    # HTTP (Express), Socket.io, обробники черг
+│   │   │   ├── core/       # модулі предметної області, порти, доменна логіка
+│   │   │   ├── outbound/   # адаптери: PostgreSQL, Redis/BullMQ, Claude API, SMTP, PDF, файли
+│   │   │   ├── composition/ # корені композиції api.js і worker.js, міграції, seed
+│   │   │   └── config/     # змінні середовища, журнал
+│   │   ├── scripts/        # звірка схеми БД з документацією
+│   │   ├── tests/          # unit, contract, integration
+│   │   └── Dockerfile
+│   └── frontend/           # мобільний застосунок (React Native, Expo)
+├── docker/                 # init-скрипт PostgreSQL, Caddy, Redis, Backup Job
+├── docker-compose.yml      # середовище розробки
+├── docker-compose.prod.yml # production-стек
+└── docs/                   # пояснювальна записка, srs.md, adr/, api/
 ```
+
+Обґрунтування структури — [ADR-003](docs/adr/0003-repository-structure-and-tooling.md); правила внеску — [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Запуск локально
 
+Потрібні Node.js 24 і Docker. Змінні `.env.example` мають значення за замовчуванням для середовища розробки; Claude API замінено заглушкою.
+
 ```bash
-docker-compose up --build
+npm ci
+cp .env.example .env
+docker compose up --build
 ```
+
+Сервіс `migrate` застосовує міграції і заповнює демонстраційні дані; повторний запуск даних не дублює.
 
 | Сервіс | Адреса |
 | --- | --- |
-| Backend | `http://localhost:3000` (`GET /health`) |
-| PostgreSQL | `localhost:5432` |
+| Backend API | `http://localhost:3000/api/v1`, перевірка — `GET /health` |
+| Документація API (Swagger UI) | `http://localhost:3000/api/docs` |
+| Mailpit (листи) | `http://localhost:8025` |
+| PostgreSQL | `localhost:5433` |
 | Redis | `localhost:6379` |
 
+Тести і перевірки:
+
 ```bash
-cp src/backend/.env.example src/backend/.env
+npm run lint && npm run typecheck && npm run depcruise
+npm test
 ```
+
+Інтеграційні тести використовують PostgreSQL і Redis із запущеного `docker compose`.
 
 ## Статус проєкту
 
-Етап проєктування завершено (Розділ 2, підрозділи 2.1–2.9): архітектурний стиль, модель C4, контур безпеки, контракт API, сценарії використання, модель даних і алгоритми; розробка MVP — грудень 2026 – лютий 2027. Пропозиція теми — [docs/proposal.md](docs/proposal.md).
+Етап проєктування завершено (Розділ 2, підрозділи 2.1–2.9): архітектурний стиль, модель C4, контур безпеки, контракт API, сценарії використання, модель даних і алгоритми; розробка MVP — грудень 2026 – лютий 2027. Реалізовано каркас backend: схема БД, ролі PostgreSQL, контейнери, CI і тести; endpoint бізнес-логіки повертають 501 до реалізації відповідних функцій. Пропозиція теми — [docs/proposal.md](docs/proposal.md).

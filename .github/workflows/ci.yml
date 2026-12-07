@@ -1,3 +1,6 @@
+# CI бекенду (§2.4, 14-DevOps): кожен Pull Request у main блокується, якщо не пройдено
+# статичні перевірки, тести трьох рівнів, перевірку openapi, npm audit, gitleaks і Trivy.
+# Дії закріплено за SHA, GITHUB_TOKEN — лише читання (SRS-NFR-SEC-09…11, SRS-NFR-SEC-13).
 name: CI
 
 on:
@@ -5,20 +8,201 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '24'
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
 
 jobs:
-  backend:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: src/backend
+  static:
+    name: lint, typecheck, depcruise, openapi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 22
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: src/backend/package-lock.json
       - run: npm ci
       - run: npm run lint
-      - run: npm test
+      - run: npm run typecheck
+      - run: npm run depcruise
+      - run: npm run openapi:lint
+
+  audit:
+    name: npm audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm audit --audit-level=high
+
+  unit:
+    name: unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run test:unit
+
+  contract:
+    name: contract tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run test:contract
+
+  integration:
+    name: integration tests (PostgreSQL 16, Redis 7)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_DB: recall_test
+          POSTGRES_USER: postgres
+          # Парольна автентифікація scram-sha-256, як у production (не trust).
+          POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d recall_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Create roles with random passwords (init script of docker-compose)
+        env:
+          PGHOST: 127.0.0.1
+          PGPASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+          POSTGRES_USER: postgres
+          POSTGRES_DB: recall_test
+        run: |
+          for role in MIGRATOR APP WORKER; do
+            pw=$(openssl rand -hex 24)
+            echo "::add-mask::$pw"
+            echo "RECALL_${role}_PASSWORD=$pw" >> "$GITHUB_ENV"
+            export "RECALL_${role}_PASSWORD=$pw"
+          done
+          sh docker/postgres/initdb/10-roles.sh
+      - name: Run integration tests under recall_migrator, recall_app, recall_worker
+        run: |
+          base=127.0.0.1:5432/recall_test
+          export TEST_DATABASE_URL="postgres://recall_migrator:${RECALL_MIGRATOR_PASSWORD}@${base}"
+          export TEST_APP_DATABASE_URL="postgres://recall_app:${RECALL_APP_PASSWORD}@${base}"
+          export TEST_WORKER_DATABASE_URL="postgres://recall_worker:${RECALL_WORKER_PASSWORD}@${base}"
+          export TEST_REDIS_URL=redis://127.0.0.1:6379/15
+          npm run test:integration
+
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: >-
+          docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE"
+          git --redact --no-banner --exit-code 1
+          --gitleaks-ignore-path /repo/.gitleaksignore /repo
+
+  image:
+    name: Docker image, Trivy, SBOM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -f src/backend/Dockerfile -t recall-backend:ci .
+      - run: docker save recall-backend:ci -o image.tar
+      - name: Trivy (HIGH, CRITICAL)
+        run: >-
+          docker run --rm -v "$PWD:/w" "$TRIVY_IMAGE"
+          image --input /w/image.tar --scanners vuln --severity HIGH,CRITICAL
+          --ignore-unfixed --exit-code 1 --no-progress
+      - name: SBOM CycloneDX
+        run: >-
+          docker run --rm -v "$PWD:/w" "$TRIVY_IMAGE"
+          image --input /w/image.tar --format cyclonedx --output /w/sbom.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
+          retention-days: 30
+
+  # Quality Gate SonarQube Cloud: кроки виконуються лише після додавання секрету SONAR_TOKEN
+  # і змінних репозиторію SONAR_ORGANIZATION, SONAR_PROJECT_KEY (README, «CI»).
+  sonarqube:
+    name: SonarQube Cloud
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - if: env.SONAR_TOKEN == ''
+        run: echo "SONAR_TOKEN is not configured — SonarQube Cloud analysis is skipped."
+      - if: env.SONAR_TOKEN != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - if: env.SONAR_TOKEN != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - if: env.SONAR_TOKEN != ''
+        run: npm ci && npm run test:coverage -- --project contract
+      - if: env.SONAR_TOKEN != ''
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        with:
+          args: >-
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
