@@ -12,7 +12,7 @@ import {
   createTokenVerifier,
 } from '../../src/inbound/http/middleware/jwtAuth.js';
 import { createRateLimiters } from '../../src/inbound/http/middleware/rateLimiters.js';
-import { createRepositories } from '../../src/outbound/db/repositories.js';
+import { createRepositories } from '../../src/outbound/db/repositories/index.js';
 import { PgTransactionManager } from '../../src/outbound/db/transactionManager.js';
 import { createRedis } from '../../src/outbound/queue/bullmqJobQueue.js';
 import { TEST_ENV } from '../helpers/app.js';
