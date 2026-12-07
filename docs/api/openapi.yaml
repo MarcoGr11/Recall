@@ -12,7 +12,7 @@ servers:
     variables:
       host:
         default: recall.local
-        description: Домен розгортання; у середовищі розробки — localhost:8080 через Caddy.
+        description: Домен розгортання; у середовищі розробки (docker-compose.yml) Backend API доступний без Caddy за адресою http://localhost:3000/api/v1.
 security:
   - bearerAuth: []
 tags:
