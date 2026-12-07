@@ -13055,7 +13055,7 @@
 									"hostEdge": {
 										"$ref": "AAAAAAGRecall0000725"
 									},
-									"edgePosition": 1
+									"edgePosition": 2
 								},
 								{
 									"_type": "EdgeLabelView",
@@ -13249,7 +13249,7 @@
 									"hostEdge": {
 										"$ref": "AAAAAAGRecall0000735"
 									},
-									"edgePosition": 1
+									"edgePosition": 0
 								},
 								{
 									"_type": "EdgeLabelView",
@@ -15995,7 +15995,7 @@
 									"hostEdge": {
 										"$ref": "AAAAAAGRecall0000885"
 									},
-									"edgePosition": 1
+									"edgePosition": 0
 								},
 								{
 									"_type": "EdgeLabelView",
@@ -16286,7 +16286,7 @@
 									"hostEdge": {
 										"$ref": "AAAAAAGRecall0000900"
 									},
-									"edgePosition": 1
+									"edgePosition": 0
 								},
 								{
 									"_type": "EdgeLabelView",
