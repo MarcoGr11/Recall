@@ -36,20 +36,23 @@ export function createCore(a, config) {
   const contentAuditLog = new ContentAuditLog(a);
   const budgetGuard = new BudgetGuard({ ...a, budget: config.budget });
   const testDeliveryService = new TestDeliveryService(a);
+  const authService = new AuthService({
+    ...a,
+    allowedEmailDomains: config.allowedEmailDomains,
+    publicBaseUrl: config.publicBaseUrl,
+  });
 
   return {
-    identity: {
-      authService: new AuthService({
-        ...a,
-        allowedEmailDomains: config.allowedEmailDomains,
-        publicBaseUrl: config.publicBaseUrl,
-      }),
-    },
+    identity: { authService },
     courses: {
       accessPolicyService: new AccessPolicyService(a),
       contentAuditLog,
-      courseService: new CourseService({ ...a, contentAuditLog }),
-      invitationService: new InvitationService(a),
+      courseService: new CourseService({
+        ...a,
+        contentAuditLog,
+        reauthenticate: (userId, password) => authService.reauthenticate(userId, password),
+      }),
+      invitationService: new InvitationService({ ...a, contentAuditLog }),
     },
     generation: {
       budgetGuard,

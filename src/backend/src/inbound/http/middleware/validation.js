@@ -43,3 +43,11 @@ export function validate(schema) {
 /** Схема параметрів шляху: усі ідентифікатори — UUID (§2.5.1). @param {string[]} names */
 export const uuidParams = (names) =>
   z.object(Object.fromEntries(names.map((n) => [n, z.uuid()]))).strict();
+
+/** Пагінація (§2.5.1): page 1…100 (за замовчуванням 1), limit 1…100 (за замовчуванням 20). */
+export const pageQuery = z
+  .object({
+    page: z.coerce.number().int().min(1).max(100).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .strict();

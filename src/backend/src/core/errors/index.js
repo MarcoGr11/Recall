@@ -21,6 +21,7 @@ export const PROBLEM_TYPES = /** @type {const} */ ([
   'has-dependencies',
   'course-completed',
   'owner-cannot-leave',
+  'owner-cannot-be-removed',
   'report-already-open',
   'payload-too-large',
   'unsupported-media-type',

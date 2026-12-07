@@ -12,6 +12,7 @@ import { createRateLimiters } from '../inbound/http/middleware/rateLimiters.js';
 import { startJobEventsListener } from '../inbound/queue/jobEventsListener.js';
 import { attachProgressGateway } from '../inbound/socket/progressGateway.js';
 import { createRedis } from '../outbound/queue/bullmqJobQueue.js';
+import { createCourseRooms } from '../inbound/socket/courseRooms.js';
 import { buildAdapters, coreConfig, onShutdown } from './adapters.js';
 import { createCore } from './createCore.js';
 
@@ -28,8 +29,9 @@ const redis = createRedis(env.REDIS_URL, redisError, {
 });
 
 const { db, adapters } = buildAdapters({ env, logger, poolMax: 10, redis });
+const courseRooms = createCourseRooms();
 const core = createCore(
-  { ...adapters, accessTokenIssuer: createTokenIssuer(/** @type {any} */ (env)) },
+  { ...adapters, courseRooms, accessTokenIssuer: createTokenIssuer(/** @type {any} */ (env)) },
   coreConfig(env),
 );
 const verifyToken = createTokenVerifier(/** @type {any} */ (env));
@@ -51,6 +53,7 @@ function swaggerSpec() {
 
 const server = createServer(app);
 const io = attachProgressGateway(server, { core, verifyToken, logger });
+courseRooms.bind(io);
 const jobEvents = startJobEventsListener({
   connectionFactory: () => createRedis(env.REDIS_URL, redisError),
   progressPublisher: core.monitoring.progressPublisher,

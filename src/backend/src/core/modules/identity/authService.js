@@ -231,6 +231,19 @@ export class AuthService {
     if (user.terms_version !== TERMS_VERSION) throw new DomainError('terms-not-accepted');
   }
 
+  /**
+   * Повторна автентифікація поточним паролем перед передачею власності курсу (SRS-FUN-65)
+   * і видаленням облікового запису → 403 reauthentication-failed.
+   * @param {string} userId @param {string} password
+   */
+  async reauthenticate(userId, password) {
+    const user = await this.#currentUser(userId);
+    const withHash = await this.deps.userRepository.findByEmail(user.email);
+    if (!withHash) throw new DomainError('unauthorized');
+    const { ok } = await verifyPassword(password, withHash.password_hash);
+    if (!ok) throw new DomainError('reauthentication-failed');
+  }
+
   // ---------- внутрішні кроки ----------
 
   /** @param {string} userId */

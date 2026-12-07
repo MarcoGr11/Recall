@@ -15,6 +15,7 @@ import { uuidParams, validate } from '../middleware/validation.js';
  * @property {string} operationId operationId з docs/api/openapi.yaml
  * @property {import('./access.js').Access} access
  * @property {import('../middleware/rateLimiters.js').PublicLimit} [publicLimit]
+ * @property {import('../middleware/rateLimiters.js').UserLimit} [limit] ліміт після UserRateLimiter
  * @property {'pdf' | 'import'} [upload]
  * @property {boolean} [skipTerms] GET /me, PUT /me/terms-acceptance, POST /auth/logout (SRS-FUN-82)
  * @property {import('../middleware/validation.js').RequestSchema} [schema]
@@ -53,6 +54,7 @@ export function createApiRouter(routes, { core, verifyToken, limiters }) {
     if (r.publicLimit) chain.push(...limiters.public[r.publicLimit]);
     if (r.access.kind !== 'public') {
       chain.push(jwtAuth(verifyToken), limiters.user);
+      if (r.limit) chain.push(...limiters.authenticated[r.limit]);
       if (!r.skipTerms) chain.push(termsAccepted(core.identity.authService));
     }
     if (r.access.kind === 'course')
