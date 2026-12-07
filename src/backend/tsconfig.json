@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.js", "tests/**/*.js", "vitest.config.js"]
+  "include": ["src/**/*.js", "scripts/**/*.js", "tests/**/*.js", "vitest.config.js"]
 }

@@ -75,12 +75,16 @@ const schemas = {
     ANTHROPIC_API_KEY: z.string().optional(),
   }),
   migrate: base,
+  seed: base.extend({
+    ALLOWED_EMAIL_DOMAINS: csv,
+    SEED_PASSWORD: z.string().min(10).max(128).optional(),
+  }),
 };
 
 /**
  * Читає і перевіряє змінні середовища процесу. Помилка — виняток зі списком змінних
  * (без значень), процес не стартує.
- * @param {'api' | 'worker' | 'migrate'} role
+ * @param {'api' | 'worker' | 'migrate' | 'seed'} role
  * @param {NodeJS.ProcessEnv} [source]
  */
 export function loadEnv(role, source = process.env) {
@@ -99,6 +103,7 @@ export function loadEnv(role, source = process.env) {
 
   if (parsed.success) {
     const prod = env.NODE_ENV === 'production';
+    if (role === 'seed' && prod) issues.push('NODE_ENV: seed and reset are development-only');
     if (env.JWT_SECRET === DEV_JWT_SECRET && prod)
       issues.push('JWT_SECRET: development value is not allowed in production');
     if (prod && env.MAIL_TRANSPORT !== 'smtp')

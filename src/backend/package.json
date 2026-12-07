@@ -13,7 +13,8 @@
     "dev": "node --watch --env-file-if-exists=../../.env src/composition/api.js",
     "db:migrate": "node --env-file-if-exists=../../.env src/composition/migrate.js",
     "db:seed": "node --env-file-if-exists=../../.env src/composition/seed.js",
-    "db:reset": "node --env-file-if-exists=../../.env src/composition/reset.js"
+    "db:reset": "node --env-file-if-exists=../../.env src/composition/reset.js",
+    "db:verify": "node --env-file-if-exists=../../.env scripts/verify-schema.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.17.0",
