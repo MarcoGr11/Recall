@@ -14,4 +14,27 @@
 
 ## 3.2 Розгортання системи
 
+Першим кроком черги 1 реалізовано каркас серверної частини: структуру репозиторію, схему даних, контейнери і конвеєр CI. Бізнес-логіки каркас не містить: усі 69 операцій `docs/api/openapi.yaml` змонтовано з перевіркою автентифікації, ролі і формату помилок, а обробники функцій повертають 501 `not-implemented` до реалізації відповідних вимог. Структура і вибір інструментів обґрунтовані в [ADR-003](adr/0003-repository-structure-and-tooling.md).
+
+**Структура коду.** Каталоги `src/backend/src` повторюють шари рис. 2.3: `inbound` (маршрути Express, Socket.io, обробники черг), `core` (вісім модулів ADR-002 і порти), `outbound` (адаптери PostgreSQL, BullMQ, Claude API, SMTP, pdfjs-dist, файлового сховища), `composition` (корені композиції `api.js` і `worker.js`, фабрика `createCore()`). Правило залежностей шарів і межі модулів перевіряє dependency-cruiser.
+
+**Схема даних.** Дві міграції Kysely створюють 26 таблиць і 14 ENUM підрозділу 2.7 та права ролей: `recall_migrator` — власник схеми, `recall_app` — DML для Backend API (`audit_log` — лише INSERT і SELECT), `recall_worker` — лише таблиці, які змінює Generation Worker. Скрипт `npm run db:verify` звіряє схему БД з таблицями 2.29–2.31 і ERD: 0 розбіжностей. Демонстраційні дані (seed) завантажуються лише поза production і не дублюються під час повторного запуску.
+
+**Контейнери.** Один образ `node:24-alpine` (непривілейований користувач, без npm у фінальному шарі) запускає сервіси `migrate`, `api` і `worker`. Склад середовищ наведено в табл. 3.2.
+
+Таблиця 3.2 – Середовища Docker Compose
+
+| Параметр | Розробка (`docker-compose.yml`) | Production (`docker-compose.prod.yml`) |
+| --- | --- | --- |
+| Сервіси | postgres, redis, mailpit, migrate, api, worker | caddy, postgres, redis, migrate, api, worker, backup |
+| Опубліковані порти | лише 127.0.0.1: 3000, 5433, 6379, 8025 | лише 443 (Caddy, TLS 1.2+, ACME TLS-ALPN-01) |
+| Автентифікація PostgreSQL | trust, ролі без паролів | SCRAM-SHA-256, паролі — Docker secrets |
+| Пошта | Mailpit, STARTTLS із самопідписаним сертифікатом | SMTP-провайдер, `requireTLS` |
+| Claude API | заглушка StubLlmClient | AnthropicLlmClient з BudgetGuard |
+| Захист контейнерів | — | `read_only`, `cap_drop: ALL`, `no-new-privileges`, ліміти CPU, пам'яті і процесів, образи за digest |
+
+**Тести.** Vitest виконує три рівні: модульні (Core, конфігурація, адаптер Claude API з nock), контрактні (відповідь кожної з 69 операцій перевіряється ajv за схемою OpenAPI) та інтеграційні (міграції вперед і назад, привілеї трьох ролей, ідемпотентність seed і заборона seed у production). Зовнішня мережа в тестах заблокована.
+
+**CI.** Конвеєр GitHub Actions на кожен Pull Request виконує лінт, перевірку типів і залежностей, Redocly lint, `npm audit`, три рівні тестів (інтеграційні — з парольною автентифікацією PostgreSQL), gitleaks, збірку образу, Trivy і формування SBOM CycloneDX; Quality Gate SonarQube Cloud вмикається після додавання токена. Деталі — [14-DevOps](engineering/14-DevOps%20%28Docker,%20CI-CD,%20Queue%29.md).
+
 ## 3.3 Тестування та інструментальний аудит якості
