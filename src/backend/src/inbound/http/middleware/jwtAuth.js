@@ -1,0 +1,43 @@
+// JwtAuthMiddleware (табл. 2.11, §2.4): лише HS256, обов'язкові sub, iss, aud, iat, exp,
+// розходження годинників ≤ 30 с, ключ за kid під час ротації секрету → 401.
+import jwt from 'jsonwebtoken';
+import { DomainError } from '../../../core/errors/index.js';
+
+/**
+ * @param {{ JWT_SECRET: string, JWT_KID: string, JWT_PREVIOUS_SECRET?: string,
+ *   JWT_PREVIOUS_KID?: string, JWT_ISSUER: string, JWT_AUDIENCE: string }} env
+ * @returns {(token: string | undefined) => { id: string, exp: number }}
+ */
+export function createTokenVerifier(env) {
+  /** @type {Map<string, string>} */
+  const keys = new Map([[env.JWT_KID, env.JWT_SECRET]]);
+  if (env.JWT_PREVIOUS_KID && env.JWT_PREVIOUS_SECRET)
+    keys.set(env.JWT_PREVIOUS_KID, env.JWT_PREVIOUS_SECRET);
+
+  return (token) => {
+    try {
+      if (!token) throw new Error('missing token');
+      const kid = jwt.decode(token, { complete: true })?.header.kid ?? env.JWT_KID;
+      const secret = keys.get(kid);
+      if (!secret) throw new Error('unknown kid');
+      const payload = jwt.verify(token, secret, {
+        algorithms: ['HS256'],
+        issuer: env.JWT_ISSUER,
+        audience: env.JWT_AUDIENCE,
+        clockTolerance: 30,
+      });
+      if (typeof payload !== 'object' || !payload.sub || !payload.iat || !payload.exp)
+        throw new Error('missing claims');
+      return { id: payload.sub, exp: payload.exp };
+    } catch {
+      throw new DomainError('unauthorized');
+    }
+  };
+}
+
+/** @param {ReturnType<typeof createTokenVerifier>} verify @returns {import('express').RequestHandler} */
+export const jwtAuth = (verify) => (req, _res, next) => {
+  const [scheme, token] = (req.get('Authorization') ?? '').split(' ');
+  /** @type {any} */ (req).user = verify(scheme === 'Bearer' ? token : undefined);
+  next();
+};

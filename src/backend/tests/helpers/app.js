@@ -1,0 +1,54 @@
+// Тестовий застосунок: справжній HTTP-конвеєр з підробками сервісів Core (без PostgreSQL і Redis).
+import jwt from 'jsonwebtoken';
+import { createApp } from '../../src/inbound/http/app.js';
+import { createTokenVerifier } from '../../src/inbound/http/middleware/jwtAuth.js';
+import { createRateLimiters } from '../../src/inbound/http/middleware/rateLimiters.js';
+import { createLogger } from '../../src/config/logger.js';
+
+export const TEST_ENV = Object.freeze({
+  JWT_SECRET: 'test-secret-test-secret-test-secret-0001',
+  JWT_KID: 'k1',
+  JWT_ISSUER: 'recall',
+  JWT_AUDIENCE: 'recall-mobile',
+});
+
+export const USER_ID = '0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91';
+export const COURSE_ID = '0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a92';
+
+/** @param {Record<string, unknown>} [claims] @param {jwt.SignOptions} [options] */
+export const signToken = (claims = {}, options = {}) =>
+  jwt.sign({ sub: USER_ID, ...claims }, TEST_ENV.JWT_SECRET, {
+    algorithm: 'HS256',
+    expiresIn: '15m',
+    issuer: TEST_ENV.JWT_ISSUER,
+    audience: TEST_ENV.JWT_AUDIENCE,
+    keyid: TEST_ENV.JWT_KID,
+    ...options,
+  });
+
+/**
+ * @param {{ role?: string | null, terms?: () => Promise<void>, health?: object,
+ *   minAppVersion?: string, routes?: any[] }} [options]
+ */
+export async function createTestApp({
+  role = 'owner',
+  terms,
+  health,
+  minAppVersion = '1.0.0',
+  routes,
+} = {}) {
+  const core = /** @type {any} */ ({
+    identity: { authService: { assertTermsAccepted: terms ?? (async () => {}) } },
+    courses: { accessPolicyService: { roleInCourse: async () => role } },
+    platform: { healthService: { check: async () => health ?? { db: 'up', queue: 'up' } } },
+    monitoring: { progressPublisher: { emit() {} } },
+  });
+  return createApp({
+    core,
+    logger: createLogger({ name: 'test', level: 'silent' }),
+    verifyToken: createTokenVerifier(/** @type {any} */ (TEST_ENV)),
+    limiters: createRateLimiters(null),
+    minAppVersion,
+    routes,
+  });
+}

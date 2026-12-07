@@ -1,0 +1,81 @@
+// Каталог типів доменних помилок (табл. 2.15, docs/api/openapi.yaml). Core не знає HTTP-кодів:
+// відображення типу в код і формат RFC 9457 виконує ErrorHandler (inbound/http).
+
+export const PROBLEM_TYPES = /** @type {const} */ ([
+  'validation-error',
+  'invalid-token',
+  'unauthorized',
+  'invalid-credentials',
+  'refresh-token-reused',
+  'forbidden',
+  'email-not-verified',
+  'reauthentication-failed',
+  'terms-not-accepted',
+  'not-found',
+  'version-conflict',
+  'attempt-finished',
+  'already-member',
+  'idempotency-key-in-progress',
+  'attempt-in-progress',
+  'owner-has-courses',
+  'has-dependencies',
+  'course-completed',
+  'owner-cannot-leave',
+  'report-already-open',
+  'payload-too-large',
+  'unsupported-media-type',
+  'email-domain-not-allowed',
+  'pdf-no-text-layer',
+  'pdf-too-long',
+  'attempt-expired',
+  'option-not-in-question',
+  'invite-code-invalid',
+  'insufficient-question-pool',
+  'idempotency-key-mismatch',
+  'plan-empty',
+  'password-too-common',
+  'question-not-editable',
+  'import-invalid',
+  'transfer-target-invalid',
+  'terms-version-mismatch',
+  'upgrade-required',
+  'rate-limited',
+  'budget-exceeded',
+  'internal-error',
+  'service-unavailable',
+  // Поза контрактом: стан каркаса до реалізації бізнес-логіки (docs/3_implementation.md).
+  'not-implemented',
+]);
+
+/** @typedef {typeof PROBLEM_TYPES[number]} ProblemType */
+
+export class DomainError extends Error {
+  /**
+   * @param {ProblemType} type
+   * @param {{ detail?: string, extensions?: Record<string, unknown>,
+   *   errors?: { pointer: string, detail: string }[], retryAfter?: number }} [options]
+   */
+  constructor(type, options = {}) {
+    super(options.detail ?? type);
+    this.type = type;
+    this.detail = options.detail;
+    this.extensions = options.extensions;
+    this.errors = options.errors;
+    this.retryAfter = options.retryAfter;
+  }
+}
+
+export class NotImplementedError extends DomainError {
+  /** @param {string} what */
+  constructor(what) {
+    super('not-implemented', { detail: `${what} is not implemented yet` });
+  }
+}
+
+/** Доменна помилка BudgetGuard (§2.1.2): ErrorHandler → 429 budget-exceeded. */
+export class BudgetExceededError extends DomainError {
+  /** @param {number} retryAfter секунди до 00:00 UTC */
+  constructor(retryAfter) {
+    super('budget-exceeded', { retryAfter });
+  }
+}

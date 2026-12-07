@@ -1,0 +1,70 @@
+// Фабрика сервісів Core (Composition Root, §2.1.2): спільна для api.js і worker.js.
+// Впровадження залежностей через конструктор, без DI-контейнера.
+import {
+  AccessPolicyService,
+  ContentAuditLog,
+  CourseService,
+  InvitationService,
+} from '../core/modules/courses/index.js';
+import {
+  BudgetGuard,
+  GenerationJobService,
+  ModerationService,
+} from '../core/modules/generation/index.js';
+import { AuthService } from '../core/modules/identity/index.js';
+import {
+  AntiCheatEventService,
+  MasteryService,
+  ProgressPublisher,
+} from '../core/modules/monitoring/index.js';
+import { HealthService } from '../core/modules/platform/index.js';
+import { PrivacyService } from '../core/modules/privacy/index.js';
+import { DailyPlanPrioritizer } from '../core/modules/scheduling/index.js';
+import {
+  AttemptService,
+  MockTestService,
+  TestDeliveryService,
+} from '../core/modules/testing/index.js';
+
+/**
+ * @param {import('../core/ports/index.js').Adapters} a
+ * @param {{ allowedEmailDomains: string[], budget: { dailyUsd: number, courseDailyUsd: number } }} config
+ */
+export function createCore(a, config) {
+  const progressPublisher = new ProgressPublisher();
+  const contentAuditLog = new ContentAuditLog(a);
+  const budgetGuard = new BudgetGuard({ ...a, budget: config.budget });
+  const testDeliveryService = new TestDeliveryService(a);
+
+  return {
+    identity: {
+      authService: new AuthService({ ...a, allowedEmailDomains: config.allowedEmailDomains }),
+    },
+    courses: {
+      accessPolicyService: new AccessPolicyService(a),
+      contentAuditLog,
+      courseService: new CourseService({ ...a, contentAuditLog }),
+      invitationService: new InvitationService(a),
+    },
+    generation: {
+      budgetGuard,
+      generationJobService: new GenerationJobService({ ...a, budgetGuard }),
+      moderationService: new ModerationService({ ...a, contentAuditLog }),
+    },
+    testing: {
+      testDeliveryService,
+      attemptService: new AttemptService({ ...a, progressPublisher }),
+      mockTestService: new MockTestService({ ...a, testDeliveryService }),
+    },
+    scheduling: { dailyPlanPrioritizer: new DailyPlanPrioritizer(a) },
+    monitoring: {
+      progressPublisher,
+      masteryService: new MasteryService(a),
+      antiCheatEventService: new AntiCheatEventService({ ...a, progressPublisher }),
+    },
+    privacy: { privacyService: new PrivacyService(a) },
+    platform: { healthService: new HealthService(a) },
+  };
+}
+
+/** @typedef {ReturnType<typeof createCore>} Core */
