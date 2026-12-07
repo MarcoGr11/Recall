@@ -1,6 +1,8 @@
 // IpRateLimiter і UserRateLimiter (табл. 2.11, SRS-NFR-SEC-08): лічильники в Redis,
-// за його недоступності — у пам'яті процесу.
-import { MemoryStore, rateLimit } from 'express-rate-limit';
+// за його недоступності — у пам'яті процесу. Ліміти за поштовою адресою і невдалі входи —
+// тут само (§2.4 «Обмеження ресурсів»): ключ — SHA-256 адреси, а не сама адреса.
+import { createHash } from 'node:crypto';
+import { ipKeyGenerator, MemoryStore, rateLimit } from 'express-rate-limit';
 import { RedisStore } from 'rate-limit-redis';
 import { DomainError } from '../../../core/errors/index.js';
 
@@ -11,6 +13,8 @@ class FallbackStore {
   /** @param {Store} primary */
   constructor(primary) {
     this.primary = primary;
+    // Префікс лімітера: express-rate-limit розрізняє за ним сховища різних лімітерів.
+    this.prefix = /** @type {any} */ (primary).prefix;
     this.fallback = new MemoryStore();
   }
 
@@ -53,6 +57,26 @@ const handler = (req, _res, next) => {
   next(new DomainError('rate-limited', { retryAfter }));
 };
 
+/** Адреса з тіла запиту до валідації: рядок або null (тоді ліміт не застосовується). */
+const bodyEmail = (/** @type {import('express').Request} */ req) =>
+  typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : null;
+const emailKey = (/** @type {import('express').Request} */ req) =>
+  createHash('sha256')
+    .update(bodyEmail(req) ?? '')
+    .digest('hex');
+
+/** @type {Partial<import('express-rate-limit').Options>} */
+const BY_EMAIL = { keyGenerator: emailKey, skip: (req) => bodyEmail(req) === null };
+/**
+ * Невдалі входи: лічильник зменшується після відповіді, крім 401 invalid-credentials, тому
+ * рахуються лише невдалі спроби, у тому числі для незареєстрованих адрес.
+ * @type {Partial<import('express-rate-limit').Options>}
+ */
+const FAILED_ONLY = {
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (_req, res) => res.statusCode !== 401,
+};
+
 /**
  * Фабрика лімітерів з одним Redis-з'єднанням.
  * @param {import('ioredis').Redis | null} redis null — лише пам'ять процесу (тести)
@@ -62,7 +86,7 @@ export function createRateLimiters(redis) {
    * @param {string} name
    * @param {number} limit
    * @param {number} windowMs
-   * @param {'ip' | 'user'} [by]
+   * @param {'ip' | 'user' | Partial<import('express-rate-limit').Options>} [by]
    */
   const make = (name, limit, windowMs, by = 'ip') =>
     rateLimit({
@@ -72,6 +96,7 @@ export function createRateLimiters(redis) {
       legacyHeaders: false,
       handler,
       ...(by === 'user' && { keyGenerator: (req) => /** @type {any} */ (req).user.id }),
+      ...(typeof by === 'object' && by),
       store: redis
         ? new FallbackStore(
             new RedisStore({
@@ -89,13 +114,27 @@ export function createRateLimiters(redis) {
     ip: make('ip', 300, MIN),
     user: make('user', 100, MIN, 'user'),
     upload: make('upload', 20, HOUR, 'user'),
-    // Ліміти за IP публічних операцій; ліміти за поштовою адресою і невдалі входи — AuthService.
+    // Ліміти публічних операцій: за IP, за поштовою адресою і невдалі входи (SRS-NFR-SEC-08).
     public: {
-      login: make('login', 120, MIN),
-      refresh: make('refresh', 120, MIN),
-      register: make('register', 60, HOUR),
-      emailRequest: make('email-request', 5, HOUR),
-      tokenConfirm: make('token-confirm', 60, HOUR),
+      login: [
+        make('login', 120, MIN),
+        make('login-fail-ip-email', 5, MIN, {
+          ...BY_EMAIL,
+          ...FAILED_ONLY,
+          keyGenerator: (req) => `${ipKeyGenerator(req.ip ?? '')}:${emailKey(req)}`,
+        }),
+        make('login-fail-email', 100, HOUR, { ...BY_EMAIL, ...FAILED_ONLY }),
+      ],
+      refresh: [make('refresh', 120, MIN)],
+      // Ліміт за адресою діє для нової і наявної адреси однаково: не більше 5 листів/год
+      // від реєстрації, у тому числі «обліковий запис уже існує».
+      register: [make('register', 60, HOUR), make('register-email', 5, HOUR, BY_EMAIL)],
+      // Спільний для повторного листа підтвердження і запиту відновлення пароля.
+      emailRequest: [
+        make('email-request', 5, HOUR),
+        make('email-request-email', 5, HOUR, BY_EMAIL),
+      ],
+      tokenConfirm: [make('token-confirm', 60, HOUR)],
     },
   };
 }

@@ -7,6 +7,9 @@ import { z } from 'zod';
 /** Відоме значення середовища розробки: у production процес з ним не стартує. */
 export const DEV_JWT_SECRET = 'recall-dev-only-jwt-secret-not-for-production';
 
+/** База посилань у листах поза production (домен за замовчуванням контракту). */
+export const DEV_PUBLIC_BASE_URL = 'https://recall.local';
+
 const SECRETS = [
   'JWT_SECRET',
   'JWT_PREVIOUS_SECRET',
@@ -66,6 +69,11 @@ const schemas = {
       .regex(/^\d+\.\d+\.\d+$/)
       .default('0.0.0'),
     OPENAPI_PATH: z.string().default('../../docs/api/openapi.yaml'),
+    // База посилань у листах: https://{host}/verify-email#token=…, /reset-password#token=…
+    PUBLIC_BASE_URL: z
+      .url()
+      .transform((u) => u.replace(/\/+$/, ''))
+      .optional(),
   }),
   worker: shared.extend({
     WORKER_HEALTH_PORT: z.coerce.number().int().default(3001),
@@ -115,6 +123,11 @@ export function loadEnv(role, source = process.env) {
       issues.push('SMTP_HOST: required when MAIL_TRANSPORT=smtp');
     if (env.LLM_PROVIDER === 'anthropic' && !env.ANTHROPIC_API_KEY)
       issues.push('ANTHROPIC_API_KEY: required when LLM_PROVIDER=anthropic');
+    if (role === 'api') {
+      if (prod && !env.PUBLIC_BASE_URL?.startsWith('https://'))
+        issues.push('PUBLIC_BASE_URL: https URL is required in production');
+      env.PUBLIC_BASE_URL ??= DEV_PUBLIC_BASE_URL;
+    }
     if (Boolean(env.JWT_PREVIOUS_SECRET) !== Boolean(env.JWT_PREVIOUS_KID))
       issues.push('JWT_PREVIOUS_SECRET, JWT_PREVIOUS_KID: set both or neither');
   }

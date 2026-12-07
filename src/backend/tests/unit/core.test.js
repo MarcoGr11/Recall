@@ -26,8 +26,8 @@ describe('createCore', () => {
   });
 
   it('business operations are explicit stubs until implemented', async () => {
-    const { identity } = createTestCore();
-    await expect(identity.authService.assertTermsAccepted('u')).rejects.toMatchObject({
+    const { courses } = createTestCore();
+    await expect(courses.accessPolicyService.roleInCourse('u', 'c')).rejects.toMatchObject({
       type: 'not-implemented',
     });
   });

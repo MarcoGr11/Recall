@@ -37,4 +37,28 @@
 
 **CI.** Конвеєр GitHub Actions на кожен Pull Request виконує лінт, перевірку типів і залежностей, Redocly lint, `npm audit`, три рівні тестів (інтеграційні — з парольною автентифікацією PostgreSQL), gitleaks, збірку образу, Trivy і формування SBOM CycloneDX; Quality Gate SonarQube Cloud вмикається після додавання токена. Деталі — [14-DevOps](engineering/14-DevOps%20%28Docker,%20CI-CD,%20Queue%29.md).
 
+### 3.2.1 Зріз 1: автентифікація і профіль
+
+Реалізовано 10 операцій тегу Auth і профілю: `registerUser`, `verifyEmail`, `resendVerificationEmail`, `login`, `refreshTokens`, `logout`, `requestPasswordReset`, `confirmPasswordReset`, `getMyProfile`, `acceptTerms` ([SRS-FUN-01](srs.md#srs-fun-01), [SRS-FUN-02](srs.md#srs-fun-02), [SRS-FUN-53](srs.md#srs-fun-53), [SRS-FUN-55](srs.md#srs-fun-55), [SRS-FUN-82](srs.md#srs-fun-82), [SRS-NFR-SEC-01](srs.md#srs-nfr-sec-01)…[SRS-NFR-SEC-03](srs.md#srs-nfr-sec-03), [SRS-NFR-SEC-08](srs.md#srs-nfr-sec-08)). Видалення облікового запису ([SRS-FUN-48](srs.md#srs-fun-48)) до зрізу не входить. Склад реалізації за шарами наведено в табл. 3.3.
+
+Таблиця 3.3 – Реалізація зрізу 1 за шарами
+
+| Шар | Компонент | Що реалізовано |
+| --- | --- | --- |
+| Inbound | AuthController (`routes/auth.js`) | Схеми zod `.strict()` за контрактом, довжина пароля в символах після NFKC, відповіді 200, 202, 204 і вихідні DTO |
+| Inbound | IpRateLimiter | Ліміти за поштовою адресою (ключ — SHA-256 адреси) і невдалих входів (рахуються лише відповіді 401) |
+| Inbound | JwtAuthMiddleware | Видача access-токена `createTokenIssuer` з тими самими секретом, `kid`, `iss` і `aud`, що й перевірка |
+| Core | AuthService, `passwords.js` | Реєстрація без розкриття існування адреси, одноразові токени, ротація refresh-токенів з reuse detection, Argon2id `node:crypto` із семафором 4/50, перелік поширених паролів, умови використання |
+| Outbound | PgUserRepository, PgRefreshTokenRepository, PgEmailTokenRepository, PgAuditLogRepository | Явний перелік полів, `SELECT … FOR UPDATE` для токенів, `ON CONFLICT DO NOTHING` для реєстрації, лише користувачі з `deleted_at IS NULL` |
+
+Рішення, прийняті під час реалізації, зафіксовано в [13-TBD](engineering/13-TBD%20відкриті%20питання.md) (записи від 07.12.2026) і в підрозділі 2.4 [2_design.md](2_design.md).
+
+**Перевірка зрізу.** Тести зрізу покривають три рівні:
+
+- модульні: правила пароля, формат PHC і повторне хешування, семафор Argon2id, доменна логіка AuthService на підробках портів;
+- контрактні: для кожної з 10 операцій — успішна відповідь і кожен оголошений у контракті код помилки (400, 401, 403, 413, 415, 422, 426, 429, 500, 503) з перевіркою тіла схемою OpenAPI; ліміти невдалих входів, реєстрації і листів за адресою;
+- інтеграційні на PostgreSQL (роль `recall_app`) і Redis: повний сценарій «реєстрація → лист → підтвердження → вхід → профіль», ротація і повторне використання refresh-токена з відкликанням сімейства і записом `token_reuse`, два паралельні оновлення одним токеном (один успіх, одна відмова, без другої гілки), одноразовість і строк дії токенів, відкликання сесій після скидання пароля і запис `password_reset`, повторне хешування застарілих параметрів, видалений обліковий запис → 401.
+
+Сценарій також перевірено вручну через Swagger UI і Mailpit на контейнерах `docker compose`: листи надходять у Mailpit, журнал api не містить поштових адрес і токенів.
+
 ## 3.3 Тестування та інструментальний аудит якості

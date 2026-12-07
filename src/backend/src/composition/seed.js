@@ -2,28 +2,12 @@
 // завершений курс для режиму підтримки (SRS-FUN-58), 2 викладачі, 5 студентів, теми,
 // затверджені питання. Повторний запуск на непорожній БД нічого не змінює.
 // Пароль користувачів — SEED_PASSWORD; без нього хеш випадковий (вхід неможливий).
-import { argon2Sync, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from '../config/env.js';
 import { createLogger } from '../config/logger.js';
+import { hashPassword, TERMS_VERSION } from '../core/modules/identity/index.js';
 import { createDb } from '../outbound/db/kysely.js';
-
-export const TERMS_VERSION = '2026-11';
-
-/** Рядок PHC Argon2id з параметрами SRS-NFR-SEC-03. @param {string} password */
-export function hashPassword(password) {
-  const nonce = randomBytes(16);
-  const hash = argon2Sync('argon2id', {
-    message: password.normalize('NFKC'),
-    nonce,
-    parallelism: 1,
-    tagLength: 32,
-    memory: 19456,
-    passes: 2,
-  });
-  const b64 = (/** @type {Buffer} */ b) => b.toString('base64').replace(/=+$/, '');
-  return `$argon2id$v=19$m=19456,t=2,p=1$${b64(nonce)}$${b64(hash)}`;
-}
 
 /** Дата YYYY-MM-DD зі зсувом у днях від сьогодні (UTC). @param {number} days */
 const day = (days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
@@ -56,7 +40,7 @@ export async function seed(db, { domain, password }) {
   if (existing) return { skipped: true };
 
   return db.transaction().execute(async (tx) => {
-    const passwordHash = hashPassword(password ?? randomBytes(32).toString('base64url'));
+    const passwordHash = await hashPassword(password ?? randomBytes(32).toString('base64url'));
     const now = new Date();
     const people = [
       ['teacher1', 'Викладач Перший'],

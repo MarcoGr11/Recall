@@ -35,6 +35,7 @@ export function buildAdapters({ env, logger, poolMax, redis }) {
       mailSender,
       fileStorage: new LocalFileStorage(env.FILE_STORAGE_DIR),
       pdfTextExtractor: new PdfjsTextExtractor(),
+      logger,
       ...createRepositories(transactionManager),
     },
   };
@@ -43,6 +44,7 @@ export function buildAdapters({ env, logger, poolMax, redis }) {
 /** @param {Record<string, any>} env */
 export const coreConfig = (env) => ({
   allowedEmailDomains: env.ALLOWED_EMAIL_DOMAINS,
+  publicBaseUrl: env.PUBLIC_BASE_URL,
   budget: { dailyUsd: env.BUDGET_DAILY_USD, courseDailyUsd: env.BUDGET_COURSE_DAILY_USD },
 });
 

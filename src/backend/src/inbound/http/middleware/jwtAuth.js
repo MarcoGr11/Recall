@@ -35,6 +35,24 @@ export function createTokenVerifier(env) {
   };
 }
 
+/**
+ * Видача access-токена (IAccessTokenIssuer): HS256, kid поточного секрету, sub, iss, aud, iat,
+ * exp = 15 хв (SRS-NFR-SEC-01). Ті самі параметри перевіряє createTokenVerifier.
+ * @param {{ JWT_SECRET: string, JWT_KID: string, JWT_ISSUER: string, JWT_AUDIENCE: string }} env
+ * @returns {import('../../../core/ports/index.js').IAccessTokenIssuer}
+ */
+export const createTokenIssuer = (env) => ({
+  issue: (userId) =>
+    jwt.sign({}, env.JWT_SECRET, {
+      algorithm: 'HS256',
+      subject: userId,
+      expiresIn: 900,
+      issuer: env.JWT_ISSUER,
+      audience: env.JWT_AUDIENCE,
+      keyid: env.JWT_KID,
+    }),
+});
+
 /** @param {ReturnType<typeof createTokenVerifier>} verify @returns {import('express').RequestHandler} */
 export const jwtAuth = (verify) => (req, _res, next) => {
   const [scheme, token] = (req.get('Authorization') ?? '').split(' ');

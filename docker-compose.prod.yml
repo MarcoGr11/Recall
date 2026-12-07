@@ -138,6 +138,7 @@ services:
       DATABASE_URL_FILE: /run/secrets/app_database_url
       JWT_SECRET_FILE: /run/secrets/jwt_secret
       MIN_APP_VERSION: ${MIN_APP_VERSION:?}
+      PUBLIC_BASE_URL: https://${RECALL_DOMAIN:?}
       UV_THREADPOOL_SIZE: 4
     secrets: [app_database_url, jwt_secret, redis_url, smtp_password]
     volumes:

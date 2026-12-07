@@ -18,7 +18,8 @@ import { uuidParams, validate } from '../middleware/validation.js';
  * @property {'pdf' | 'import'} [upload]
  * @property {boolean} [skipTerms] GET /me, PUT /me/terms-acceptance, POST /auth/logout (SRS-FUN-82)
  * @property {import('../middleware/validation.js').RequestSchema} [schema]
- * @property {import('express').RequestHandler} [handler] контролер; за замовчуванням — 501
+ * @property {(core: import('../../../composition/createCore.js').Core) => import('express').RequestHandler} [handler]
+ *   контролер; за замовчуванням — 501
  */
 
 const KINDS = ['public', 'authenticated', 'course'];
@@ -49,7 +50,7 @@ export function createApiRouter(routes, { core, verifyToken, limiters }) {
 
     /** @type {import('express').RequestHandler[]} */
     const chain = [];
-    if (r.publicLimit) chain.push(limiters.public[r.publicLimit]);
+    if (r.publicLimit) chain.push(...limiters.public[r.publicLimit]);
     if (r.access.kind !== 'public') {
       chain.push(jwtAuth(verifyToken), limiters.user);
       if (!r.skipTerms) chain.push(termsAccepted(core.identity.authService));
@@ -59,7 +60,9 @@ export function createApiRouter(routes, { core, verifyToken, limiters }) {
     if (r.upload) chain.push(...(r.upload === 'pdf' ? [limiters.upload] : []), upload(r.upload));
     const params = [...r.path.matchAll(/:(\w+)/g)].map((m) => m[1]);
     chain.push(validate({ ...(params.length && { params: uuidParams(params) }), ...r.schema }));
-    chain.push(r.handler ?? ((_req, _res, next) => next(new NotImplementedError(r.operationId))));
+    chain.push(
+      r.handler?.(core) ?? ((_req, _res, next) => next(new NotImplementedError(r.operationId))),
+    );
     router[r.method](r.path, ...chain);
   }
   return router;
