@@ -18,7 +18,7 @@ Production-стек `docker-compose.prod.yml` додає `caddy` (Reverse Proxy)
 
 ## CI/CD — GitHub Actions
 
-Конвеєр `.github/workflows/ci.yml` (реалізовано 07.12.2026) запускається на push і Pull Request у `main`; GitHub Actions закріплено за SHA, `GITHUB_TOKEN` має `permissions: contents: read`, оновлення залежностей і actions пропонує Dependabot. Завдання:
+Конвеєр `.github/workflows/ci.yml` (реалізовано 07.12.2026) запускається на push і Pull Request у `main`; GitHub Actions закріплено за SHA, `GITHUB_TOKEN` має `permissions: contents: read`, мінорні й патч-оновлення залежностей, actions і образів пропонує Dependabot; мажорні — лише вручну ([ADR-003](../adr/0003-repository-structure-and-tooling.md), п. 6). Завдання:
 
 1. `static` — `npm ci` за lock-файлом, ESLint, перевірка типів `tsc` (JSDoc), dependency-cruiser (правило залежностей шарів і межі модулів), Redocly lint для `docs/api/openapi.yaml`
 2. `audit` — `npm audit --audit-level=high`

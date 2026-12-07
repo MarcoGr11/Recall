@@ -1,5 +1,7 @@
 # Оновлення залежностей (SRS-NFR-SEC-11): npm, GitHub Actions, базові образи Docker.
-# Мінорні й патч-оновлення групуються в один Pull Request на екосистему.
+# Мінорні й патч-оновлення групуються в один Pull Request на екосистему. Мажорні оновлення
+# виконуються лише вручну з оновленням документації (ADR-003, п. 6): версії Node.js 24,
+# PostgreSQL 16, Redis 7, TypeScript 6 зафіксовано в документації.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -10,6 +12,15 @@ updates:
     groups:
       npm-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: '*'
+        update-types: [version-update:semver-major]
+      # TypeScript — лише 6.x (перевірка JSDoc; у 7.x частину синтаксису JSDoc вилучено).
+      - dependency-name: typescript
+        versions: ['>= 7']
+      # Типи Node.js — лише для середовища виконання Node.js 24.
+      - dependency-name: '@types/node'
+        versions: ['>= 25']
 
   - package-ecosystem: github-actions
     directory: /
@@ -19,12 +30,31 @@ updates:
       actions:
         patterns: ['*']
 
+  # Образи закріплено за тегом і digest: Dependabot оновлює digest у межах тегу.
   - package-ecosystem: docker
     directories: [/src/backend, /docker/backup]
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: node # лише 24-alpine
+        versions: ['>= 25']
+      - dependency-name: postgres # лише 16-alpine
+        versions: ['>= 17']
+      - dependency-name: redis # лише 7-alpine
+        versions: ['>= 8']
+      - dependency-name: '*'
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: node # лише 24-alpine
+        versions: ['>= 25']
+      - dependency-name: postgres # лише 16-alpine
+        versions: ['>= 17']
+      - dependency-name: redis # лише 7-alpine
+        versions: ['>= 8']
+      - dependency-name: '*'
+        update-types: [version-update:semver-major]

@@ -30,6 +30,7 @@ ADR-002 визначив модульний моноліт за Ports and Adapte
 3. **Тести.** Vitest з трьома проєктами: `unit` (Core і адаптери з підробками портів), `contract` (кожна відповідь перевіряється ajv за `docs/api/openapi.yaml`), `integration` (PostgreSQL і Redis, ролі `recall_migrator`, `recall_app`, `recall_worker`). HTTP — supertest; Claude API — nock або StubLlmClient; файл налаштувань тестів забороняє мережеві з'єднання, крім localhost.
 4. **Контроль правил ADR-002.** dependency-cruiser перевіряє правило залежностей шарів і межі модулів; commitlint — формат Conventional Commits і відсутність рядків співавторства.
 5. **Контейнер.** Один образ `src/backend/Dockerfile` для Backend API, Generation Worker і сервісу `migrate`; процес обирає команда контейнера.
+6. **Оновлення залежностей.** Dependabot пропонує лише мінорні й патч-оновлення npm-залежностей, GitHub Actions і образів Docker (для образів — також новий digest того самого тегу); мажорні оновлення ігноруються для всіх залежностей. Явно зафіксовано: `typescript` — 6.x, `@types/node` — 24.x, образи `node:24-alpine`, `postgres:16-alpine`, `redis:7-alpine` ([`.github/dependabot.yml`](../../.github/dependabot.yml)). Мажорне оновлення виконується лише вручну окремою гілкою: воно змінює зафіксовані в документації версії (рішення в 13-TBD, §2.2 і §2.4 [2_design.md](../2_design.md), [09-Технічний стек](../engineering/09-Технічний%20стек.md)), тому разом із ним оновлюються документи, а для PostgreSQL ще й виконується перенесення даних між мажорними версіями (`pg_upgrade` або dump і restore), якого Dependabot не робить. Приклади відхилених пропозицій: Node.js 25 — не LTS; PostgreSQL 19 — потребує перенесення даних; TypeScript 7 — у ньому частину синтаксису JSDoc вилучено, а від нього залежить перевірка типів (п. 2).
 
 ## Consequences
 
@@ -43,3 +44,8 @@ ADR-002 визначив модульний моноліт за Ports and Adapte
 
 - Типи JSDoc багатослівніші за синтаксис TypeScript.
 - Для React Native лишається Jest, тому в репозиторії два фреймворки тестів.
+- Мажорні оновлення, зокрема з виправленнями безпеки лише в новій мажорній версії, не надходять автоматично: їх виявляють `npm audit` і Trivy в CI (§2.4), а оновлення виконує розробник вручну.
+
+## Історія змін
+
+- 07.12.2026 — додано п. 6 «Оновлення залежностей»: Dependabot відкривав Pull Request з мажорними оновленнями (Node.js 25, PostgreSQL 19, TypeScript 7, `@types/node` 26), що суперечили зафіксованим версіям; ці Pull Request закрито.
