@@ -9,6 +9,9 @@ RUN npm ci --omit=dev --ignore-scripts -w src/backend --include-workspace-root=f
 
 FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
 ENV NODE_ENV=production
+# npm і corepack у runtime не потрібні (запуск — node); їх залежності — поверхня атаки (Trivy).
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+  /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
