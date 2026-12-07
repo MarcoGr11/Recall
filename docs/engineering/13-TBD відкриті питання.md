@@ -81,6 +81,7 @@
 - 07.12.2026 — версія Node.js: 22 LTS → 24 LTS → рішення автора на етапі bootstrap backend: підтримка Node.js 24 LTS триває до 04.2028, а строк підтримки 22 LTS закінчується до захисту роботи ([[09-Технічний стек]], підрозділ 2.2 [2_design.md](../2_design.md)).
 - 07.12.2026 — фреймворк тестів backend: Jest + Supertest → Vitest + supertest, nock для заглушки Claude API → рішення автора на етапі bootstrap backend: Vitest виконує ESM-модулі backend без транспіляції ([ADR-003](../adr/0003-repository-structure-and-tooling.md)); Jest лишається для React Native (таблиця верифікації [srs.md](../srs.md) §4).
 - 07.12.2026 — доступ до `DELETE /me/memberships/{courseId}` (API-REQ-51): не уточнено → операція доступна автентифікованому користувачу, роль student або co_instructor перевіряє CourseService (owner → 409 `owner-cannot-leave`) → рішення автора: шлях `/me/…` не належить до ресурсів курсу, тому CourseRoleGuard його не обробляє, і роль перевіряє сервіс (табл. 2.16 [2_design.md](../2_design.md)).
+- 07.12.2026 — оновлення залежностей Dependabot: усі оновлення, зокрема мажорні → лише мінорні й патч-оновлення; `typescript` — 6.x, `@types/node` — 24.x, образи `node:24-alpine`, `postgres:16-alpine`, `redis:7-alpine`; мажорні — лише вручну → рішення автора: Pull Request #11–#15 (Node.js 25, PostgreSQL 19, TypeScript 7, `@types/node` 26) суперечили версіям, зафіксованим у документації, і закриті ([ADR-003](../adr/0003-repository-structure-and-tooling.md), п. 6).
 
 ## Задачі етапу реалізації
 
