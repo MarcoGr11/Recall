@@ -56,3 +56,5 @@
 52. Codd E. F. A Relational Model of Data for Large Shared Data Banks. Communications of the ACM. 1970. Vol. 13, No. 6. P. 377–387.
 53. Kysely Documentation. URL: https://kysely.dev/docs/intro (дата звернення: 24.11.2026).
 54. ISO/IEC/IEEE 29148:2018. Systems and software engineering — Life cycle processes — Requirements engineering. Geneva: ISO, 2018. 104 p.
+55. Miessler D., Haddix J., g0tmi1k. SecLists: xato-net-10-million-passwords-100000.txt. GitHub, 2026. URL: https://github.com/danielmiessler/SecLists/blob/ceb2223e60b15733ce9c91f05338f934cc73ded2/Passwords/Common-Credentials/xato-net-10-million-passwords-100000.txt (дата звернення: 07.12.2026).
+56. Node.js v24 Documentation: Crypto. OpenJS Foundation. URL: https://nodejs.org/docs/latest-v24.x/api/crypto.html (дата звернення: 07.12.2026).

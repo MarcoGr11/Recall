@@ -42,17 +42,20 @@ describe('HTTP pipeline', () => {
 
   it('authenticated route → 501 not-implemented', async () => {
     const res = await request(await createTestApp())
-      .get('/api/v1/me')
+      .get('/api/v1/courses')
       .set(auth());
     expect(res.status).toBe(501);
     expect(res.body.type).toBe('/problems/not-implemented');
   });
 
-  it('public route → 501 without token', async () => {
-    const res = await request(await createTestApp())
-      .post('/api/v1/auth/login')
-      .send({ email: 'a@chnu.edu.ua', password: 'x' });
-    expect(res.status).toBe(501);
+  it('public route reaches its controller without token', async () => {
+    const app = await createTestApp({
+      authService: { requestPasswordReset: async () => {} },
+    });
+    const res = await request(app)
+      .post('/api/v1/auth/password-reset/request')
+      .send({ email: 'a@chnu.edu.ua' });
+    expect(res.status).toBe(202);
   });
 
   it('CourseRoleGuard: role outside x-roles → 403, invalid courseId → 400', async () => {
@@ -77,20 +80,27 @@ describe('HTTP pipeline', () => {
 
   it('terms not accepted → 403 except GET /me', async () => {
     const { DomainError } = await import('../../src/core/errors/index.js');
+    const ok = async () => ({});
     const app = await createTestApp({
       terms: async () => {
         throw new DomainError('terms-not-accepted');
       },
+      authService: { getProfile: ok, acceptTerms: ok, logout: ok, refresh: ok },
     });
     expect((await request(app).get('/api/v1/courses').set(auth())).status).toBe(403);
     // Винятки SRS-FUN-82 (опис openapi.yaml): профіль, прийняття умов, вихід; refresh — публічний.
     const excluded = [
       request(app).get('/api/v1/me').set(auth()),
       request(app).put('/api/v1/me/terms-acceptance').set(auth()).send({ termsVersion: '1' }),
-      request(app).post('/api/v1/auth/logout').set(auth()).send({ refreshToken: 'x' }),
-      request(app).post('/api/v1/auth/refresh').send({ refreshToken: 'x' }),
+      request(app)
+        .post('/api/v1/auth/logout')
+        .set(auth())
+        .send({ refreshToken: 'x'.repeat(43) }),
+      request(app)
+        .post('/api/v1/auth/refresh')
+        .send({ refreshToken: 'x'.repeat(43) }),
     ];
-    for (const res of await Promise.all(excluded)) expect(res.status).toBe(501);
+    for (const res of await Promise.all(excluded)) expect([200, 204]).toContain(res.status);
   });
 
   it('X-App-Version below MIN_APP_VERSION → 426; absent header passes', async () => {

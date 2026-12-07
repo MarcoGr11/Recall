@@ -28,17 +28,20 @@ export const signToken = (claims = {}, options = {}) =>
 
 /**
  * @param {{ role?: string | null, terms?: () => Promise<void>, health?: object,
- *   minAppVersion?: string, routes?: any[] }} [options]
+ *   minAppVersion?: string, routes?: any[], authService?: Record<string, Function>,
+ *   limiters?: import('../../src/inbound/http/middleware/rateLimiters.js').RateLimiters }} [options]
  */
 export async function createTestApp({
   role = 'owner',
   terms,
+  authService,
+  limiters,
   health,
   minAppVersion = '1.0.0',
   routes,
 } = {}) {
   const core = /** @type {any} */ ({
-    identity: { authService: { assertTermsAccepted: terms ?? (async () => {}) } },
+    identity: { authService: { assertTermsAccepted: terms ?? (async () => {}), ...authService } },
     courses: { accessPolicyService: { roleInCourse: async () => role } },
     platform: { healthService: { check: async () => health ?? { db: 'up', queue: 'up' } } },
     monitoring: { progressPublisher: { emit() {} } },
@@ -47,7 +50,7 @@ export async function createTestApp({
     core,
     logger: createLogger({ name: 'test', level: 'silent' }),
     verifyToken: createTokenVerifier(/** @type {any} */ (TEST_ENV)),
-    limiters: createRateLimiters(null),
+    limiters: limiters ?? createRateLimiters(null),
     minAppVersion,
     routes,
   });
