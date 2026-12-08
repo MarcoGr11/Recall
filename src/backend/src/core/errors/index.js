@@ -39,6 +39,7 @@ export const PROBLEM_TYPES = /** @type {const} */ ([
   'import-invalid',
   'transfer-target-invalid',
   'terms-version-mismatch',
+  'invalid-reference',
   'upgrade-required',
   'rate-limited',
   'budget-exceeded',

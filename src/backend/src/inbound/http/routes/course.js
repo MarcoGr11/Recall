@@ -5,6 +5,15 @@ import { pageQuery } from '../middleware/validation.js';
 import { authenticated, requireCourseRole } from './access.js';
 
 const title = z.string().min(1).max(200);
+const position = z.int().min(1).max(500);
+const eventType = z.enum(['current', 'module', 'credit', 'exam']);
+const topicIds = z
+  .array(z.uuid())
+  .min(1)
+  .max(100)
+  .refine((a) => new Set(a).size === a.length, {
+    message: 'Ідентифікатори тем не повторюються',
+  });
 const inviteCode = z.string().regex(/^[A-HJ-NP-Z2-9]{8}$/, 'Очікується код з 8 символів');
 
 /** @typedef {import('../../../composition/createCore.js').Core} Core */
@@ -12,6 +21,8 @@ const courses = (/** @type {Core} */ core) => core.courses.courseService;
 const invitations = (/** @type {Core} */ core) => core.courses.invitationService;
 const userId = (/** @type {any} */ req) => /** @type {string} */ (req.user.id);
 const courseId = (/** @type {import('express').Request} */ req) => String(req.params.courseId);
+const param = (/** @type {import('express').Request} */ req, /** @type {string} */ name) =>
+  String(req.params[name]);
 const page = (/** @type {import('express').Request} */ req) =>
   /** @type {{ page: number, limit: number }} */ (/** @type {unknown} */ (req.query));
 
@@ -127,7 +138,7 @@ export default [
     operationId: 'removeMember',
     access: requireCourseRole('owner'),
     handler: (core) => async (req, res) => {
-      await courses(core).removeMember(userId(req), courseId(req), String(req.params.userId));
+      await courses(core).removeMember(userId(req), courseId(req), param(req, 'userId'));
       res.status(204).end();
     },
   },
@@ -169,7 +180,7 @@ export default [
       await invitations(core).revokeInviteCode(
         userId(req),
         courseId(req),
-        String(req.params.inviteCodeId),
+        param(req, 'inviteCodeId'),
       );
       res.status(204).end();
     },
@@ -179,42 +190,112 @@ export default [
     path: '/courses/:courseId/topics',
     operationId: 'listTopics',
     access: requireCourseRole('owner', 'co_instructor', 'student'),
+    schema: { query: z.object({ includeArchived: z.stringbool().default(false) }).strict() },
+    handler: (core) => async (req, res) => {
+      const { includeArchived } = /** @type {any} */ (req.query);
+      res.json(await courses(core).listTopics(courseId(req), includeArchived));
+    },
   },
   {
     method: 'post',
     path: '/courses/:courseId/topics',
     operationId: 'createTopic',
     access: requireCourseRole('owner', 'co_instructor'),
+    schema: { body: z.object({ title, position: position.optional() }).strict() },
+    handler: (core) => async (req, res) => {
+      res.status(201).json(await courses(core).createTopic(userId(req), courseId(req), req.body));
+    },
   },
   {
     method: 'patch',
     path: '/courses/:courseId/topics/:topicId',
     operationId: 'updateTopic',
     access: requireCourseRole('owner', 'co_instructor'),
+    schema: {
+      body: z
+        .object({
+          title: title.optional(),
+          position: position.optional(),
+          archived: z.boolean().optional(),
+        })
+        .strict()
+        .refine((b) => Object.keys(b).length >= 1, 'Потрібне щонайменше одне поле'),
+    },
+    handler: (core) => async (req, res) => {
+      res.json(
+        await courses(core).updateTopic(
+          userId(req),
+          courseId(req),
+          param(req, 'topicId'),
+          req.body,
+        ),
+      );
+    },
   },
   {
     method: 'get',
     path: '/courses/:courseId/control-events',
     operationId: 'listControlEvents',
     access: requireCourseRole('owner', 'co_instructor', 'student'),
+    schema: { query: pageQuery },
+    handler: (core) => async (req, res) => {
+      res.json(await courses(core).listControlEvents(courseId(req), page(req)));
+    },
   },
   {
     method: 'post',
     path: '/courses/:courseId/control-events',
     operationId: 'createControlEvent',
     access: requireCourseRole('owner', 'co_instructor'),
+    schema: {
+      body: z.object({ type: eventType, title, eventDate: z.iso.date(), topicIds }).strict(),
+    },
+    handler: (core) => async (req, res) => {
+      res
+        .status(201)
+        .json(await courses(core).createControlEvent(userId(req), courseId(req), req.body));
+    },
   },
   {
     method: 'patch',
     path: '/courses/:courseId/control-events/:controlEventId',
     operationId: 'updateControlEvent',
     access: requireCourseRole('owner', 'co_instructor'),
+    schema: {
+      body: z
+        .object({
+          type: eventType.optional(),
+          title: title.optional(),
+          eventDate: z.iso.date().optional(),
+          topicIds: topicIds.optional(),
+        })
+        .strict()
+        .refine((b) => Object.keys(b).length >= 1, 'Потрібне щонайменше одне поле'),
+    },
+    handler: (core) => async (req, res) => {
+      res.json(
+        await courses(core).updateControlEvent(
+          userId(req),
+          courseId(req),
+          param(req, 'controlEventId'),
+          req.body,
+        ),
+      );
+    },
   },
   {
     method: 'delete',
     path: '/courses/:courseId/control-events/:controlEventId',
     operationId: 'deleteControlEvent',
     access: requireCourseRole('owner', 'co_instructor'),
+    handler: (core) => async (req, res) => {
+      await courses(core).deleteControlEvent(
+        userId(req),
+        courseId(req),
+        param(req, 'controlEventId'),
+      );
+      res.status(204).end();
+    },
   },
   {
     method: 'get',

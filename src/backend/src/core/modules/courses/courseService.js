@@ -1,8 +1,18 @@
 // CourseService (табл. 2.11): курси і склад курсу — створення, читання, зміна назви, видалення
 // (SRS-FUN-66), учасники (SRS-FUN-76), виключення і вихід (SRS-FUN-67, SRS-FUN-69), передача
-// власності (SRS-FUN-65). Теми, заходи, матеріали і зразки — наступні зрізи.
+// власності (SRS-FUN-65); теми з архівацією і контрольні заходи (SRS-FUN-07, SRS-FUN-08,
+// SRS-FUN-64). Матеріали і зразки — наступні зрізи.
 import { DomainError } from '../../errors/index.js';
-import { kyivToday, toCourse, toMember, toPage } from './rules.js';
+import {
+  kyivToday,
+  MAX_TOPICS,
+  placeTopic,
+  toControlEvent,
+  toCourse,
+  toMember,
+  toPage,
+  toTopic,
+} from './rules.js';
 
 /** @typedef {import('../../ports/index.js').PageRequest} PageRequest */
 
@@ -130,7 +140,161 @@ export class CourseService {
     await this.#endMembership(userId, courseId, userId, 'leave', 'owner-cannot-leave');
   }
 
+  // ---------- теми (SRS-FUN-07, SRS-FUN-64) ----------
+
+  /** @param {string} courseId @param {boolean} includeArchived */
+  async listTopics(courseId, includeArchived) {
+    const rows = await this.deps.courseRepository.listTopics(courseId, includeArchived);
+    return { items: rows.map(toTopic) };
+  }
+
+  /**
+   * Тема на позиції position зі зсувом наступних; без position — у кінець; понад 500 тем → 400.
+   * @param {string} userId @param {string} courseId @param {{ title: string, position?: number }} input
+   */
+  async createTopic(userId, courseId, { title, position }) {
+    return this.deps.transactionManager.run(async () => {
+      await this.#lock(courseId);
+      const repo = this.deps.courseRepository;
+      const ids = (await repo.listTopics(courseId, true)).map((t) => t.id);
+      if (ids.length >= MAX_TOPICS)
+        throw new DomainError('validation-error', {
+          errors: [{ pointer: '/title', detail: `Курс містить не більше ${MAX_TOPICS} тем` }],
+        });
+      const topic = await repo.insertTopic({ courseId, title, position: ids.length + 1 });
+      const order = placeTopic([...ids, topic.id], topic.id, position);
+      if (order.at(-1) !== topic.id) await repo.reorderTopics(courseId, order);
+      await this.#audit(userId, 'create', 'topic', topic.id, { courseId });
+      return toTopic({ ...topic, position: order.indexOf(topic.id) + 1 });
+    });
+  }
+
+  /**
+   * Назва, позиція (зсув сусідніх тем) і архівація: archived true → archived_at, false → NULL.
+   * Тема іншого курсу → 404.
+   * @param {string} userId @param {string} courseId @param {string} topicId
+   * @param {{ title?: string, position?: number, archived?: boolean }} input
+   */
+  async updateTopic(userId, courseId, topicId, { title, position, archived }) {
+    return this.deps.transactionManager.run(async () => {
+      await this.#lock(courseId);
+      const repo = this.deps.courseRepository;
+      const topics = await repo.listTopics(courseId, true);
+      const current = topics.find((t) => t.id === topicId);
+      if (!current) throw new DomainError('not-found');
+      if (position !== undefined && position !== current.position)
+        await repo.reorderTopics(
+          courseId,
+          placeTopic(
+            topics.map((t) => t.id),
+            topicId,
+            position,
+          ),
+        );
+      const topic =
+        title !== undefined || archived !== undefined
+          ? await repo.updateTopic(topicId, { title, archived })
+          : (await repo.findTopics(courseId, [topicId]))[0];
+      const wasArchived = current.archived_at !== null;
+      if (title !== undefined || position !== undefined)
+        await this.#audit(userId, 'update', 'topic', topicId, { courseId });
+      if (archived !== undefined && archived !== wasArchived)
+        await this.#audit(userId, archived ? 'archive' : 'unarchive', 'topic', topicId, {
+          courseId,
+        });
+      return toTopic(topic);
+    });
+  }
+
+  // ---------- контрольні заходи (SRS-FUN-08, SRS-FUN-64) ----------
+
+  /** @param {string} courseId @param {PageRequest} page */
+  async listControlEvents(courseId, page) {
+    const result = await this.deps.courseRepository.listControlEvents(courseId, page);
+    return toPage({ ...result, items: result.items.map(toControlEvent) }, page);
+  }
+
+  /**
+   * Теми заходу — лише неархівні теми цього курсу, інакше 422 invalid-reference.
+   * @param {string} userId @param {string} courseId
+   * @param {{ type: import('../../ports/index.js').ControlEventType, title: string,
+   *   eventDate: string, topicIds: string[] }} input
+   */
+  async createControlEvent(userId, courseId, { topicIds, ...event }) {
+    return this.deps.transactionManager.run(async () => {
+      await this.#lock(courseId);
+      await this.#assertEventTopics(courseId, topicIds, []);
+      const repo = this.deps.courseRepository;
+      const id = await repo.insertControlEvent({ courseId, ...event });
+      await repo.setControlEventTopics(courseId, id, topicIds);
+      await this.#audit(userId, 'create', 'control_event', id, { courseId });
+      return this.#controlEvent(courseId, id);
+    });
+  }
+
+  /**
+   * Архівна тема, вже прив'язана до заходу, може лишитися в переліку; нову архівну додати не можна.
+   * @param {string} userId @param {string} courseId @param {string} eventId
+   * @param {{ type?: import('../../ports/index.js').ControlEventType, title?: string,
+   *   eventDate?: string, topicIds?: string[] }} input
+   */
+  async updateControlEvent(userId, courseId, eventId, { topicIds, ...event }) {
+    return this.deps.transactionManager.run(async () => {
+      await this.#lock(courseId);
+      const repo = this.deps.courseRepository;
+      const current = await repo.findControlEvent(courseId, eventId);
+      if (!current) throw new DomainError('not-found');
+      if (topicIds) {
+        await this.#assertEventTopics(courseId, topicIds, current.topic_ids);
+        await repo.setControlEventTopics(courseId, eventId, topicIds);
+      }
+      if (Object.keys(event).length) await repo.updateControlEvent(eventId, event);
+      await this.#audit(userId, 'update', 'control_event', eventId, { courseId });
+      return this.#controlEvent(courseId, eventId);
+    });
+  }
+
+  /**
+   * Лише без зразків тестів, пробного тесту і спроб, інакше 409 has-dependencies (SRS-FUN-64).
+   * @param {string} userId @param {string} courseId @param {string} eventId
+   */
+  async deleteControlEvent(userId, courseId, eventId) {
+    await this.deps.transactionManager.run(async () => {
+      await this.#lock(courseId);
+      const repo = this.deps.courseRepository;
+      if (!(await repo.findControlEvent(courseId, eventId))) throw new DomainError('not-found');
+      if (await repo.controlEventHasDependencies(eventId))
+        throw new DomainError('has-dependencies');
+      await repo.deleteControlEvent(eventId);
+      await this.#audit(userId, 'delete', 'control_event', eventId, { courseId });
+    });
+  }
+
   // ---------- внутрішні кроки ----------
+
+  /**
+   * Кожна тема належить курсу і не архівна (крім уже прив'язаних keep) → інакше 422.
+   * @param {string} courseId @param {string[]} topicIds @param {string[]} keep
+   */
+  async #assertEventTopics(courseId, topicIds, keep) {
+    const found = await this.deps.courseRepository.findTopics(courseId, topicIds);
+    const usable = new Set(
+      found.filter((t) => t.archived_at === null || keep.includes(t.id)).map((t) => t.id),
+    );
+    const errors = topicIds.flatMap((id, i) =>
+      usable.has(id)
+        ? []
+        : [{ pointer: `/topicIds/${i}`, detail: 'Тема не належить курсу або архівна' }],
+    );
+    if (errors.length) throw new DomainError('invalid-reference', { errors });
+  }
+
+  /** @param {string} courseId @param {string} eventId */
+  async #controlEvent(courseId, eventId) {
+    const row = await this.deps.courseRepository.findControlEvent(courseId, eventId);
+    if (!row) throw new DomainError('not-found');
+    return toControlEvent(row);
+  }
 
   /**
    * Членство видаляється, незавершені спроби учасника з питаннями курсу → expired; після COMMIT

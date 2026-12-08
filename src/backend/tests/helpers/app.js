@@ -31,6 +31,7 @@ export const signToken = (claims = {}, options = {}) =>
  *   minAppVersion?: string, routes?: any[], authService?: Record<string, Function>,
  *   roleInCourse?: (userId: string, courseId: string) => Promise<string | null>,
  *   courseService?: Record<string, Function>, invitationService?: Record<string, Function>,
+ *   moderationService?: Record<string, Function>,
  *   limiters?: import('../../src/inbound/http/middleware/rateLimiters.js').RateLimiters }} [options]
  */
 export async function createTestApp({
@@ -40,6 +41,7 @@ export async function createTestApp({
   roleInCourse,
   courseService,
   invitationService,
+  moderationService,
   limiters,
   health,
   minAppVersion = '1.0.0',
@@ -52,6 +54,7 @@ export async function createTestApp({
       courseService,
       invitationService,
     },
+    generation: { moderationService },
     platform: { healthService: { check: async () => health ?? { db: 'up', queue: 'up' } } },
     monitoring: { progressPublisher: { emit() {} } },
   });

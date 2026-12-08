@@ -38,6 +38,7 @@ export const PROBLEMS = {
   'import-invalid': [422, 'Файл імпорту невалідний'],
   'transfer-target-invalid': [422, 'Недопустимий новий власник'],
   'terms-version-mismatch': [422, 'Версія умов не є поточною'],
+  'invalid-reference': [422, 'Недійсне посилання в тілі запиту'],
   'upgrade-required': [426, 'Потрібне оновлення застосунку'],
   'rate-limited': [429, 'Забагато запитів'],
   'budget-exceeded': [429, 'Вичерпано бюджет генерації'],
