@@ -3026,7 +3026,7 @@ paths:
       operationId: startAttempt
       summary: Початок спроби
       description: |-
-        Створює спробу в режимі daily_plan, practice або mock_test і видає питання без ознаки правильності з рандомізованим порядком. deadlineAt := startedAt + ліміт часу зразка (mock_test) або startedAt + min(2 хв × кількість питань, 60 хв) (daily_plan, practice). У режимі daily_plan план формується повторно на момент запиту. Наявна незавершена спроба того самого режиму з чинним лімітом часу → 409 attempt-in-progress з членом-розширенням attemptId; прострочена спроба попередньо завершується зі статусом expired; одночасні запити впорядковує унікальний частковий індекс attempts (user_id, mode) WHERE status = 'in_progress'. Порожній або вже виконаний сьогодні план daily_plan → 422 plan-empty з членом-розширенням reason (no-courses, no-questions, all-done). Спроба practice містить до 10 схвалених питань теми (спершу з неправильними відповідями студента), тема без доступних питань → 422 insufficient-question-pool; архівна тема → 422. Питання зразка (source = source_test) до дати заходу включно не видаються в daily_plan і practice. Роль перевіряє AttemptService: student у courseId з тіла (practice, mock_test) або хоча б в одному курсі (daily_plan), інакше 403; topicId або controlEventId іншого курсу → 404.
+        Створює спробу в режимі daily_plan, practice або mock_test і видає питання без ознаки правильності з рандомізованим порядком. deadlineAt := startedAt + ліміт часу зразка (mock_test) або startedAt + min(2 хв × кількість питань, 60 хв) (daily_plan, practice). У режимі daily_plan план формується повторно на момент запиту. Наявна незавершена спроба того самого режиму з чинним лімітом часу → 409 attempt-in-progress з членом-розширенням attemptId; прострочена спроба попередньо завершується зі статусом expired; одночасні запити впорядковує унікальний частковий індекс attempts (user_id, mode) WHERE status = 'in_progress'. Порожній або вже виконаний сьогодні план daily_plan → 422 plan-empty з членом-розширенням reason (no-courses, no-questions, all-done). Спроба practice містить до 10 схвалених питань теми (спершу з неправильними відповідями студента), тема без доступних питань → 422 insufficient-question-pool; архівна тема → 422 invalid-reference. Питання зразка (source = source_test) до дати заходу включно не видаються в daily_plan і practice. Роль перевіряє TestDeliveryService: student у courseId з тіла (practice, mock_test) або хоча б в одному курсі (daily_plan), інакше 403; topicId або controlEventId іншого курсу → 404.
 
         Ролі: student.
       x-srs:
@@ -3302,7 +3302,7 @@ paths:
       operationId: recordAttemptEvents
       summary: Події антисписування
       description: |-
-        Приймає пакет буферизованих подій спроби mock_test; повторна доставка за clientEventId не створює записів. Для спроб daily_plan і practice приймаються лише накопичувальні значення totals (exitCount, awayMs) без окремих подій: сервер зберігає більше з наявного і отриманого значення (SRS-FUN-39); events для цих режимів → 422.
+        Приймає пакет буферизованих подій спроби mock_test; повторна доставка за clientEventId не створює записів. Для спроб daily_plan і practice приймаються лише накопичувальні значення totals (exitCount, awayMs) без окремих подій: сервер зберігає більше з наявного і отриманого значення (SRS-FUN-39); events для цих режимів і totals для mock_test (агрегат обчислюється з подій) → 400 validation-error з errors[].pointer. Завершена спроба → 409 attempt-finished.
 
         Ролі: student.
       x-srs:
