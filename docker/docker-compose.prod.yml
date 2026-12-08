@@ -1,5 +1,6 @@
 # Production (§2.2.2, §2.4, 14-DevOps): один хост, назовні лише порт 443 (Caddy).
-#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+#   docker compose -f docker/docker-compose.prod.yml --env-file .env.prod up -d --build
+# Відносні шляхи — від каталогу docker/ (каталог файлу Compose).
 # Секрети — файли каталогу secrets/ (не в git), у контейнерах — /run/secrets/<ім'я>:
 #   jwt_secret, postgres_password, recall_migrator_password, recall_app_password,
 #   recall_worker_password, migrator_database_url, app_database_url, worker_database_url,
@@ -21,7 +22,7 @@ x-hardening: &hardening
 x-backend: &backend
   <<: *hardening
   build:
-    context: .
+    context: ..
     dockerfile: src/backend/Dockerfile
   image: recall-backend:${RECALL_VERSION:-local}
   tmpfs: [/tmp]
@@ -51,7 +52,7 @@ services:
     environment:
       RECALL_DOMAIN: ${RECALL_DOMAIN:?}
     volumes:
-      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     tmpfs: [/tmp]
@@ -78,7 +79,7 @@ services:
       [postgres_password, recall_migrator_password, recall_app_password, recall_worker_password]
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
+      - ./postgres/initdb:/docker-entrypoint-initdb.d:ro
     tmpfs: [/tmp, /var/run/postgresql]
     networks: [internal]
     healthcheck:
@@ -97,7 +98,7 @@ services:
     entrypoint: [/bin/sh, /usr/local/bin/start-redis.sh]
     secrets: [redis_password]
     volumes:
-      - ./docker/redis/start.sh:/usr/local/bin/start-redis.sh:ro
+      - ./redis/start.sh:/usr/local/bin/start-redis.sh:ro
       - redisdata:/data
     tmpfs: [/tmp]
     networks: [internal]
@@ -190,7 +191,7 @@ services:
 
   backup:
     <<: *hardening
-    build: ./docker/backup
+    build: ./backup
     image: recall-backup:${RECALL_VERSION:-local}
     environment:
       AGE_RECIPIENT: ${AGE_RECIPIENT:?}
@@ -221,15 +222,15 @@ volumes:
   caddy_config:
 
 secrets:
-  jwt_secret: { file: ./secrets/jwt_secret }
-  postgres_password: { file: ./secrets/postgres_password }
-  recall_migrator_password: { file: ./secrets/recall_migrator_password }
-  recall_app_password: { file: ./secrets/recall_app_password }
-  recall_worker_password: { file: ./secrets/recall_worker_password }
-  migrator_database_url: { file: ./secrets/migrator_database_url }
-  app_database_url: { file: ./secrets/app_database_url }
-  worker_database_url: { file: ./secrets/worker_database_url }
-  redis_password: { file: ./secrets/redis_password }
-  redis_url: { file: ./secrets/redis_url }
-  smtp_password: { file: ./secrets/smtp_password }
-  anthropic_api_key: { file: ./secrets/anthropic_api_key }
+  jwt_secret: { file: ../secrets/jwt_secret }
+  postgres_password: { file: ../secrets/postgres_password }
+  recall_migrator_password: { file: ../secrets/recall_migrator_password }
+  recall_app_password: { file: ../secrets/recall_app_password }
+  recall_worker_password: { file: ../secrets/recall_worker_password }
+  migrator_database_url: { file: ../secrets/migrator_database_url }
+  app_database_url: { file: ../secrets/app_database_url }
+  worker_database_url: { file: ../secrets/worker_database_url }
+  redis_password: { file: ../secrets/redis_password }
+  redis_url: { file: ../secrets/redis_url }
+  smtp_password: { file: ../secrets/smtp_password }
+  anthropic_api_key: { file: ../secrets/anthropic_api_key }

@@ -844,7 +844,7 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 
 **Пошта.** SmtpMailSender встановлює з'єднання з `requireTLS: true`: без STARTTLS лист не надсилається, тому атака пониження не розкриває одноразові токени. Домен відправника має записи SPF, DKIM і DMARC.
 
-Цільову конфігурацію реалізують `docker-compose.prod.yml` і `.github/workflows/ci.yml`. Середовище розробки `docker-compose.yml` спрощене свідомо: порти опубліковано лише на 127.0.0.1, PostgreSQL використовує trust-автентифікацію без паролів (у репозиторії і прикладах немає паролів), листи приймає Mailpit із самопідписаним сертифікатом; `SMTP_TLS_INSECURE` дозволено лише поза production, `requireTLS` не вимикається ([3_implementation.md](./3_implementation.md), підрозділ 3.2).
+Цільову конфігурацію реалізують `docker/docker-compose.prod.yml` і `.github/workflows/ci.yml`. Середовище розробки `docker-compose.yml` спрощене свідомо: порти опубліковано лише на 127.0.0.1, PostgreSQL використовує trust-автентифікацію без паролів (у репозиторії і прикладах немає паролів), листи приймає Mailpit із самопідписаним сертифікатом; `SMTP_TLS_INSECURE` дозволено лише поза production, `requireTLS` не вимикається ([3_implementation.md](./3_implementation.md), підрозділ 3.2).
 
 ## 2.5. Специфікація міжсервісних контрактів та топологія API-маршрутів
 

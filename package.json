@@ -35,6 +35,11 @@
     ],
     "*.{json,yml,yaml}": "prettier --check"
   },
+  "prettier": {
+    "singleQuote": true,
+    "printWidth": 100,
+    "trailingComma": "all"
+  },
   "devDependencies": {
     "@commitlint/cli": "21.3.0",
     "@commitlint/config-conventional": "21.3.0",

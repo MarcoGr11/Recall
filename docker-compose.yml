@@ -1,6 +1,6 @@
 # Середовище розробки (§2.2.2, 14-DevOps): docker compose up
 # Порти опубліковано лише на 127.0.0.1. PostgreSQL — trust-автентифікація, ролі без паролів;
-# Redis без пароля. Production-конфігурація — docker-compose.prod.yml.
+# Redis без пароля. Production-конфігурація — docker/docker-compose.prod.yml.
 name: recall
 
 x-backend: &backend
