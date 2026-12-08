@@ -289,7 +289,12 @@ describe('cascades (SRS-FUN-66, SRS-FUN-67, SRS-FUN-69)', () => {
     expect((await join(student, code)).status).toBe(201);
     const q = await createQuestion(db, courseId, owner);
     const qOther = await createQuestion(db, other, co);
-    const practice = await createAttempt(db, { userId: student, mode: 'practice', courseId });
+    const practice = await createAttempt(db, {
+      userId: student,
+      mode: 'practice',
+      courseId,
+      questionIds: [q],
+    });
     const plan = await createAttempt(db, { userId: owner, mode: 'daily_plan', questionIds: [q] });
     const done = await createAttempt(db, {
       userId: co,
@@ -332,7 +337,12 @@ describe('cascades (SRS-FUN-66, SRS-FUN-67, SRS-FUN-69)', () => {
     await enrol(owner, courseId, co, 'co_instructor');
     const q = await createQuestion(db, courseId, owner);
     const his = await createAttempt(db, { userId: student, mode: 'daily_plan', questionIds: [q] });
-    const theirs = await createAttempt(db, { userId: co, mode: 'practice', courseId });
+    const theirs = await createAttempt(db, {
+      userId: co,
+      mode: 'practice',
+      courseId,
+      questionIds: [q],
+    });
 
     expect((await as(co).del(`/courses/${courseId}/members/${student}`)).status).toBe(403);
     expect((await as(owner).del(`/courses/${courseId}/members/${owner}`)).body.type).toBe(
@@ -358,7 +368,13 @@ describe('cascades (SRS-FUN-66, SRS-FUN-67, SRS-FUN-69)', () => {
     const { owner, student } = await people();
     const courseId = await createCourse(owner);
     await enrol(owner, courseId, student, 'student');
-    const attempt = await createAttempt(db, { userId: student, mode: 'practice', courseId });
+    const q = await createQuestion(db, courseId, owner);
+    const attempt = await createAttempt(db, {
+      userId: student,
+      mode: 'practice',
+      courseId,
+      questionIds: [q],
+    });
     expect((await as(student).del(`/me/memberships/${courseId}`)).status).toBe(204);
     expect(await attemptStatus(db, attempt)).toBe('expired');
     expect((await as(student).del(`/me/memberships/${courseId}`)).status).toBe(404);

@@ -1,0 +1,85 @@
+// Правила модуля testing: ліміт часу спроби (SRS-FUN-15), рандомізація (SRS-FUN-13), подання
+// спроби і результату в API без ознаки правильності до завершення (SRS-FUN-14, SRS-FUN-62).
+
+/** Ліміт часу daily_plan і practice: 2 хв на питання, не більше 60 хв (SRS-FUN-15). */
+export const deadlineFor = (/** @type {Date} */ startedAt, /** @type {number} */ n) =>
+  new Date(startedAt.getTime() + Math.min(2 * n, 60) * 60_000);
+
+/** Fisher–Yates; новий масив. @template T @param {T[]} items @returns {T[]} */
+export function shuffle(items) {
+  const a = [...items];
+  for (let i = a.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** @param {string[]} a @param {string[]} b */
+export const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+
+/**
+ * Результат зі збереженого знімка; розбір питань — лише для daily_plan і practice (SRS-FUN-62).
+ * @param {import('../../ports/index.js').AttemptRow} a
+ * @param {import('../../ports/index.js').StoredAttemptResult} result
+ * @param {import('../../ports/index.js').AttemptQuestionRow[]} questions
+ */
+export const toResult = (a, { correctCount, totalQuestions, topics }, questions) => ({
+  // Порядок полів — як у контракті: jsonb не зберігає порядок ключів знімка.
+  correctCount,
+  totalQuestions,
+  topics: topics.map((t) => ({
+    topicId: t.topicId,
+    correct: t.correct,
+    total: t.total,
+    quality: t.quality,
+    scheduleUpdated: t.scheduleUpdated,
+    ef: t.ef,
+    intervalDays: t.intervalDays,
+    repetitions: t.repetitions,
+    nextReview: t.nextReview,
+  })),
+  ...(a.mode !== 'mock_test' && {
+    review: questions.map((q) => ({
+      questionId: q.id,
+      selectedOptionIds: q.answer?.option_ids ?? [],
+      correctOptionIds: q.options.filter((o) => o.is_correct).map((o) => o.id),
+      explanation: q.explanation,
+    })),
+  }),
+});
+
+/**
+ * @param {import('../../ports/index.js').AttemptRow} a
+ * @param {import('../../ports/index.js').AttemptQuestionRow[]} questions
+ */
+export const toAttempt = (a, questions) => ({
+  id: a.id,
+  mode: a.mode,
+  status: a.status,
+  courseId: a.course_id,
+  controlEventId: a.control_event_id,
+  startedAt: a.started_at.toISOString(),
+  deadlineAt: a.deadline_at.toISOString(),
+  finishedAt: a.finished_at?.toISOString() ?? null,
+  questions: questions.map((q) => ({
+    questionId: q.id,
+    topicId: q.topic_id,
+    position: q.position,
+    type: q.type,
+    stem: q.stem,
+    options: q.options.map((o) => ({ id: o.id, text: o.text })),
+  })),
+  answers: questions.flatMap((q) =>
+    q.answer
+      ? [
+          {
+            questionId: q.id,
+            optionIds: q.answer.option_ids,
+            answeredAt: q.answer.answered_at.toISOString(),
+          },
+        ]
+      : [],
+  ),
+  ...(a.result && { result: toResult(a, a.result, questions) }),
+});

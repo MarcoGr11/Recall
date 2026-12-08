@@ -322,7 +322,6 @@ describe('CourseService: topics and control events', () => {
     const service = new CourseService(
       /** @type {any} */ ({
         ...r,
-        attemptRepository: {},
         courseRepository: r.repo({
           lock: () => ({ id: C }),
           listTopics: () => topics,

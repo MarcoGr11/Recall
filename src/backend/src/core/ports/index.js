@@ -257,12 +257,109 @@
  * @property {string[]} topic_ids за position теми
  */
 
+/** @typedef {'daily_plan' | 'practice' | 'mock_test'} AttemptMode */
+/** @typedef {'in_progress' | 'finished' | 'expired'} AttemptStatus */
+
 /**
- * @typedef {object} IAttemptRepository
- * @property {(f: { courseId: string, userId?: string }) => Promise<number>} expireInProgressForCourse
- *   незавершені спроби курсу або з його питаннями → expired без оновлення ReviewState (SRS-FUN-66, SRS-FUN-67)
+ * @typedef {object} AttemptRow
+ * @property {string} id
+ * @property {string} user_id
+ * @property {string | null} course_id
+ * @property {AttemptMode} mode
+ * @property {string | null} control_event_id
+ * @property {AttemptStatus} status
+ * @property {Date} started_at
+ * @property {Date} deadline_at
+ * @property {Date | null} finished_at
+ * @property {StoredAttemptResult | null} result знімок результату (§2.8.1 крок 3)
  */
-/** @typedef {object} IReviewStateRepository */
+
+/**
+ * Результат спроби без розбору питань; формат — AttemptResult контракту.
+ * @typedef {object} StoredAttemptResult
+ * @property {number} correctCount
+ * @property {number} totalQuestions
+ * @property {{ topicId: string, correct: number, total: number, quality: number,
+ *   scheduleUpdated: boolean, ef: number | null, intervalDays: number | null,
+ *   repetitions: number | null, nextReview: string | null }[]} topics
+ */
+
+/**
+ * Питання спроби з варіантами в порядку видачі (option_order) і відповіддю студента.
+ * @typedef {object} AttemptQuestionRow
+ * @property {string} id
+ * @property {string} course_id
+ * @property {string} topic_id
+ * @property {QuestionType} type
+ * @property {QuestionStatus} status
+ * @property {string} stem
+ * @property {string | null} explanation
+ * @property {number} position
+ * @property {{ id: string, text: string, position: number, is_correct: boolean }[]} options
+ * @property {{ is_correct: boolean, answered_at: Date, option_ids: string[] } | null} answer
+ */
+
+/**
+ * @typedef {object} StudentTopicRow
+ * @property {string} course_id
+ * @property {string} course_title
+ * @property {string} topic_id
+ * @property {string} topic_title
+ * @property {number} position
+ * @property {number} answered відповіді без voided
+ * @property {boolean[]} recent is_correct останніх 10 відповідей, від найновішої
+ * @property {string | null} next_review
+ * @property {Date | null} confirmed_at
+ * @property {number} event_count
+ * @property {string | null} last_event_date
+ */
+
+/**
+ * Методи читання спроби приймають userId (§2.3.3): чужа спроба не повертається.
+ * @typedef {object} IAttemptRepository
+ * @property {(f: { courseId: string, userId?: string }) => Promise<{ id: string, user_id: string }[]>} listInProgressForCourse
+ *   незавершені спроби курсу або з його питаннями (SRS-FUN-66, SRS-FUN-67)
+ * @property {(now: Date, limit: number) => Promise<{ id: string, user_id: string }[]>} listOverdue
+ *   in_progress з deadline_at < now (SRS-FUN-15)
+ * @property {(userId: string, mode: AttemptMode) => Promise<{ id: string, deadline_at: Date } | undefined>} findInProgress
+ * @property {(a: { userId: string, mode: AttemptMode, courseId: string | null,
+ *   controlEventId: string | null, startedAt: Date, deadlineAt: Date,
+ *   questions: { questionId: string, optionOrder: number[] }[] }) => Promise<string | undefined>} insert
+ *   undefined — у користувача вже є незавершена спроба цього режиму
+ * @property {(attemptId: string, userId: string) => Promise<AttemptRow | undefined>} findOwned
+ * @property {(attemptId: string, userId: string) => Promise<AttemptRow | undefined>} lockOwned
+ *   SELECT … FOR UPDATE
+ * @property {(attemptId: string) => Promise<AttemptQuestionRow[]>} listQuestions за position
+ * @property {(attemptId: string) => Promise<{ topic_id: string, course_id: string,
+ *   is_correct: boolean | null }[]>} listGrading за position; is_correct null — без відповіді
+ * @property {(a: { attemptId: string, questionId: string, isCorrect: boolean, voided: boolean,
+ *   optionIds: string[], answeredAt: Date }) => Promise<void>} upsertAnswer
+ * @property {(attemptId: string, f: { status: Exclude<AttemptStatus, 'in_progress'>,
+ *   finishedAt: Date, result: StoredAttemptResult }) => Promise<void>} finish
+ * @property {(userId: string, page: PageRequest) => Promise<{ items: { id: string, mode: AttemptMode,
+ *   status: AttemptStatus, course_id: string | null, control_event_id: string | null,
+ *   started_at: Date, finished_at: Date | null, correct_count: number,
+ *   total_questions: number }[], total: number }>} listForUser
+ * @property {(userId: string) => Promise<StudentTopicRow[]>} listStudentTopics
+ */
+
+/**
+ * @typedef {object} ReviewStateRow
+ * @property {string} topicId
+ * @property {number} ef
+ * @property {number} intervalDays
+ * @property {number} repetitions
+ * @property {string} nextReview
+ * @property {string} reviewedOn
+ */
+
+/**
+ * @typedef {object} IReviewStateRepository
+ * @property {(userId: string, topicIds: string[]) => Promise<ReviewStateRow[]>} lock
+ *   SELECT … FOR UPDATE (§2.8.1 крок 6.3)
+ * @property {(userId: string, topicId: string, s: Omit<ReviewStateRow, 'topicId'> & { lastQuality: number })
+ *   => Promise<void>} upsert
+ */
 /** @typedef {'single' | 'multi'} QuestionType */
 /** @typedef {'draft' | 'approved' | 'rejected' | 'retired'} QuestionStatus */
 
@@ -300,6 +397,9 @@
  * @property {(f: { courseId: string, topicIds?: string[], today: string }) => Promise<QuestionView[]>} listAvailable
  *   approved питання неархівних тем невидаленого курсу; питання source_test — лише після дати
  *   контрольного заходу зразка (резерв пробного тесту, SRS-FUN-36, GAP-43)
+ * @property {(f: { userId: string, courseId: string, topicId: string, today: string,
+ *   limit: number }) => Promise<QuestionView[]>} listForPractice
+ *   доступні питання теми в порядку SRS-FUN-59
  */
 
 /**
@@ -322,7 +422,13 @@
  * @property {(questionId: string) => Promise<void>} retire status retired, version + 1
  * @property {(questionId: string) => Promise<number>} voidAnswers answers.voided := true
  */
-/** @typedef {object} IAntiCheatEventRepository */
+/**
+ * @typedef {object} IAntiCheatEventRepository
+ * @property {(attemptId: string, events: { clientEventId: string, type: string, occurredAt: string,
+ *   durationMs?: number | null }[]) => Promise<number>} insertEvents
+ *   кількість нових подій; дублікати за client_event_id пропускаються
+ * @property {(attemptId: string, t: { exitCount: number, awayMs: number }) => Promise<void>} raiseTotals
+ */
 /**
  * Журнал дій і подій безпеки (§2.4); `recall_app` має лише INSERT і SELECT.
  * @typedef {object} IAuditLogRepository

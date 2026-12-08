@@ -20,12 +20,13 @@ export class CourseService {
   /**
    * @param {object} deps
    * @param {import('../../ports/index.js').ICourseRepository} deps.courseRepository
-   * @param {import('../../ports/index.js').IAttemptRepository} deps.attemptRepository
    * @param {import('../../ports/index.js').ITransactionManager} deps.transactionManager
    * @param {import('./contentAuditLog.js').ContentAuditLog} deps.contentAuditLog
    * @param {import('../../ports/index.js').ICourseRooms} [deps.courseRooms]
    * @param {(userId: string, password: string) => Promise<void>} [deps.reauthenticate]
    *   повторна автентифікація паролем (identity), 403 reauthentication-failed
+   * @param {(f: { courseId: string, userId?: string }) => Promise<void>} deps.expireAttempts
+   *   незавершені спроби курсу → expired з результатом без оновлення ReviewState (testing, §2.8.1)
    */
   constructor(deps) {
     this.deps = deps;
@@ -85,7 +86,7 @@ export class CourseService {
       await this.#lock(courseId);
       await this.deps.courseRepository.softDelete(courseId);
       await this.deps.courseRepository.revokeAllInviteCodes(courseId);
-      await this.deps.attemptRepository.expireInProgressForCourse({ courseId });
+      await this.deps.expireAttempts({ courseId });
       await this.#audit(userId, 'delete', 'course', courseId);
     });
     this.deps.courseRooms?.closeCourse(courseId);
@@ -310,7 +311,7 @@ export class CourseService {
       if (!role) throw new DomainError('not-found');
       if (role === 'owner') throw new DomainError(ownerError);
       await repo.removeMember(courseId, memberId);
-      await this.deps.attemptRepository.expireInProgressForCourse({ courseId, userId: memberId });
+      await this.deps.expireAttempts({ courseId, userId: memberId });
       await this.#audit(actorId, action, 'member', memberId, { courseId, role });
     });
     this.deps.courseRooms?.removeUser(courseId, memberId);
