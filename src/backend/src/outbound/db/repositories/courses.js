@@ -181,6 +181,21 @@ export class PgCourseRepository extends PgRepository {
     return row?.role;
   }
 
+  /** @type {ICourseRepository['hasStudentCourse']} */
+  async hasStudentCourse(userId) {
+    const row = await this.tx
+      .executor()
+      .selectFrom('course_members as m')
+      .innerJoin('courses as c', 'c.id', 'm.course_id')
+      .select('m.course_id')
+      .where('m.user_id', '=', userId)
+      .where('m.role', '=', 'student')
+      .where('c.deleted_at', 'is', null)
+      .limit(1)
+      .executeTakeFirst();
+    return row !== undefined;
+  }
+
   /** @type {ICourseRepository['addMember']} */
   async addMember({ courseId, userId, role }) {
     const row = await this.tx

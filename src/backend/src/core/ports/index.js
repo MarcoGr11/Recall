@@ -203,6 +203,7 @@
  * @property {(courseId: string) => Promise<void>} softDelete
  * @property {(courseId: string, page: PageRequest) => Promise<{ items: MemberRow[], total: number }>} listMembers
  * @property {(courseId: string, userId: string) => Promise<CourseRole | undefined>} memberRole
+ * @property {(userId: string) => Promise<boolean>} hasStudentCourse невидалений курс з роллю student
  * @property {(m: { courseId: string, userId: string, role: CourseRole }) => Promise<Date>} addMember
  * @property {(courseId: string, userId: string) => Promise<void>} removeMember
  * @property {(courseId: string, userId: string, role: CourseRole) => Promise<void>} setRole
@@ -306,6 +307,8 @@
  * @property {string} topic_id
  * @property {string} topic_title
  * @property {number} position
+ * @property {Date} course_created_at
+ * @property {string[]} event_dates дати заходів, що охоплюють тему (YYYY-MM-DD)
  * @property {number} answered відповіді без voided
  * @property {boolean[]} recent is_correct останніх 10 відповідей, від найновішої
  * @property {string | null} next_review
@@ -321,6 +324,8 @@
  *   незавершені спроби курсу або з його питаннями (SRS-FUN-66, SRS-FUN-67)
  * @property {(now: Date, limit: number) => Promise<{ id: string, user_id: string }[]>} listOverdue
  *   in_progress з deadline_at < now (SRS-FUN-15)
+ * @property {(userId: string) => Promise<{ id: string, started_at: Date } | undefined>} findLastPlan
+ *   остання за started_at спроба daily_plan у статусі finished або expired
  * @property {(userId: string, mode: AttemptMode) => Promise<{ id: string, deadline_at: Date } | undefined>} findInProgress
  * @property {(a: { userId: string, mode: AttemptMode, courseId: string | null,
  *   controlEventId: string | null, startedAt: Date, deadlineAt: Date,
@@ -400,6 +405,9 @@
  * @property {(f: { userId: string, courseId: string, topicId: string, today: string,
  *   limit: number }) => Promise<QuestionView[]>} listForPractice
  *   доступні питання теми в порядку SRS-FUN-59
+ * @property {(f: { userId: string, today: string, excludeAttemptId: string | null }) =>
+ *   Promise<{ id: string, topic_id: string, positions: number[] }[]>} listForPlan
+ *   доступні питання студентських курсів без питань excludeAttemptId, у порядку SRS-FUN-59
  */
 
 /**

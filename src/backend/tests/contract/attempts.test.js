@@ -4,6 +4,7 @@
 // Бізнес-логіку на реальній БД перевіряє tests/integration/attempts.test.js.
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
+import { DomainError } from '../../src/core/errors/index.js';
 import { COURSE_ID, createTestApp, signToken, USER_ID } from '../helpers/app.js';
 import { assertMatchesContract } from '../helpers/contract.js';
 import { operations } from '../helpers/openapi.js';
@@ -82,7 +83,7 @@ const SLICE = {
       403: ['forbidden'],
       404: ['not-found'],
       409: ['attempt-in-progress'],
-      422: ['insufficient-question-pool', 'invalid-reference'],
+      422: ['insufficient-question-pool', 'invalid-reference', 'plan-empty'],
     },
   },
   getAttempt: {
@@ -214,6 +215,34 @@ describe('HTTP layer of the slice', () => {
     expect(res.status).toBe(201);
     expect(res.headers.location).toBe(`/api/v1/attempts/${ATTEMPT_ID}`);
     expect(calls).toEqual([[USER_ID, SLICE.startAttempt.body]]);
+  });
+
+  it('startAttempt daily_plan: body without course → service; plan-empty carries reason', async () => {
+    /** @type {any[]} */
+    const calls = [];
+    const plan = { ...ATTEMPT, mode: 'daily_plan', courseId: null };
+    const ok = await send(
+      await appWith('startAttempt', async (...args) => {
+        calls.push(args);
+        return plan;
+      }),
+      'startAttempt',
+      { body: { mode: 'daily_plan' } },
+    );
+    expect(ok.status).toBe(201);
+    assertMatchesContract(op('startAttempt'), ok);
+    expect(calls).toEqual([[USER_ID, { mode: 'daily_plan' }]]);
+
+    const empty = await send(
+      await appWith('startAttempt', async () => {
+        throw new DomainError('plan-empty', { extensions: { reason: 'all-done' } });
+      }),
+      'startAttempt',
+      { body: { mode: 'daily_plan' } },
+    );
+    expect(empty.status).toBe(422);
+    expect(empty.body).toMatchObject({ type: '/problems/plan-empty', reason: 'all-done' });
+    assertMatchesContract(op('startAttempt'), empty);
   });
 
   it.each([

@@ -36,7 +36,12 @@ export function createCore(a, config) {
   const contentAuditLog = new ContentAuditLog(a);
   const budgetGuard = new BudgetGuard({ ...a, budget: config.budget });
   const attemptService = new AttemptService({ ...a, progressPublisher });
-  const testDeliveryService = new TestDeliveryService({ ...a, attemptService });
+  const dailyPlanPrioritizer = new DailyPlanPrioritizer(a);
+  const testDeliveryService = new TestDeliveryService({
+    ...a,
+    attemptService,
+    dailyPlanPrioritizer,
+  });
   const authService = new AuthService({
     ...a,
     allowedEmailDomains: config.allowedEmailDomains,
@@ -66,7 +71,7 @@ export function createCore(a, config) {
       attemptService,
       mockTestService: new MockTestService({ ...a, testDeliveryService }),
     },
-    scheduling: { dailyPlanPrioritizer: new DailyPlanPrioritizer(a) },
+    scheduling: { dailyPlanPrioritizer },
     monitoring: {
       progressPublisher,
       masteryService: new MasteryService(a),

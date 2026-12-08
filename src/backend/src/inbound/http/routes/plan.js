@@ -8,5 +8,10 @@ export default [
     path: '/me/daily-plan',
     operationId: 'getDailyPlan',
     access: authenticated({ serviceRoles: ['student'] }),
+    handler: (core) => async (req, res) => {
+      res.json(
+        await core.scheduling.dailyPlanPrioritizer.getPlan(/** @type {any} */ (req).user.id),
+      );
+    },
   },
 ];

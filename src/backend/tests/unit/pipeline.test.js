@@ -42,8 +42,9 @@ describe('HTTP pipeline', () => {
 
   it('authenticated route → 501 not-implemented', async () => {
     const res = await request(await createTestApp())
-      .get('/api/v1/me/daily-plan')
-      .set(auth());
+      .post('/api/v1/me/deletion')
+      .set(auth())
+      .send({ password: 'Kv9#plume-river' });
     expect(res.status).toBe(501);
     expect(res.body.type).toBe('/problems/not-implemented');
   });
