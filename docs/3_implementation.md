@@ -24,7 +24,7 @@
 
 Таблиця 3.2 – Середовища Docker Compose
 
-| Параметр | Розробка (`docker-compose.yml`) | Production (`docker-compose.prod.yml`) |
+| Параметр | Розробка (`docker-compose.yml`) | Production (`docker/docker-compose.prod.yml`) |
 | --- | --- | --- |
 | Сервіси | postgres, redis, mailpit, migrate, api, worker | caddy, postgres, redis, migrate, api, worker, backup |
 | Опубліковані порти | лише 127.0.0.1: 3000, 5433, 6379, 8025 | лише 443 (Caddy, TLS 1.2+, ACME TLS-ALPN-01) |
