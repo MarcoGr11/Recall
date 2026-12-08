@@ -1,14 +1,13 @@
-// Зріз 2 «Курси, коди запрошення і учасники» ↔ docs/api/openapi.yaml: для кожної операції —
-// успішна відповідь і кожен оголошений код помилки; тіло перевіряється схемою статусу. Сервіси
-// Core — підробки: перевіряється HTTP-шар (CourseRoleGuard, схеми zod, лімітери, ErrorHandler).
+// Зріз 2 «Курси, коди запрошення і учасники» ↔ docs/api/openapi.yaml (набір перевірок —
+// tests/helpers/slice.js) і особливості HTTP-шару зрізу.
 // Бізнес-логіку на реальній БД перевіряє tests/integration/courses.test.js. copyCourse (SRS-FUN-80)
 // реалізується разом із питаннями і поки повертає 501.
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { DomainError } from '../../src/core/errors/index.js';
 import { COURSE_ID, createTestApp, signToken, USER_ID } from '../helpers/app.js';
-import { assertMatchesContract } from '../helpers/contract.js';
 import { operations } from '../helpers/openapi.js';
+import { contractSlice, throwing } from '../helpers/slice.js';
 
 const OTHER_ID = '0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a93';
 const AT = '2026-12-07T09:15:00.000Z';
@@ -42,13 +41,7 @@ const page = (/** @type {unknown[]} */ items) => ({
   total: items.length,
 });
 
-/**
- * operationId → запит, сервіс Core і метод, успішний результат, доменні помилки сервісу.
- * guard — маршрут з courseId і x-roles: 403 і 404 дає також CourseRoleGuard.
- * @type {Record<string, { path: string, method: 'get' | 'post' | 'patch' | 'delete',
- *   body?: object, query?: string, service: 'courseService' | 'invitationService', fn: string,
- *   result?: unknown, guard?: boolean, errors?: Record<number, string[]> }>}
- */
+/** @type {import('../helpers/slice.js').Slice} */
 const SLICE = {
   joinCourse: {
     method: 'post',
@@ -169,20 +162,7 @@ const SLICE = {
   },
 };
 
-const ops = operations().filter((o) => o.operationId in SLICE);
-
-/** @param {import('express').Express} app @param {string} id @param {object} [o] */
-function send(app, id, { body = SLICE[id].body, token = true, path = SLICE[id].path } = {}) {
-  const { method, query = '' } = SLICE[id];
-  const req = request(app)[method](`/api/v1${path}${query}`);
-  if (token) req.set('Authorization', `Bearer ${signToken()}`);
-  return body === undefined ? req : req.send(body);
-}
-
-/** @param {string} id @param {() => Promise<unknown>} impl @param {object} [options] */
-const appWith = (id, impl, options = {}) =>
-  createTestApp({ [SLICE[id].service]: { [SLICE[id].fn]: impl }, ...options });
-const throwing = (/** @type {Error} */ err) => async () => Promise.reject(err);
+const { send, describeOperations } = contractSlice(SLICE);
 
 it('slice covers every Courses operation except copyCourse (SRS-FUN-80, next slices)', () => {
   const courses = operations()
@@ -191,103 +171,7 @@ it('slice covers every Courses operation except copyCourse (SRS-FUN-80, next sli
   expect(courses.filter((id) => !(id in SLICE))).toEqual(['copyCourse']);
 });
 
-describe.each(ops.map((op) => [op.operationId, op]))('%s', (id, op) => {
-  const spec = SLICE[id];
-  const declared = Object.keys(op.op.responses).map(Number);
-  /** @type {Set<number>} */
-  const covered = new Set();
-  const check = (/** @type {import('supertest').Response} */ res, /** @type {number} */ status) => {
-    expect(res.status, `${id}: ${res.text}`).toBe(status);
-    assertMatchesContract(op, res);
-    covered.add(status);
-  };
-
-  it('success → declared 2xx with schema-valid body', async () => {
-    const res = await send(await appWith(id, async () => spec.result), id);
-    check(res, declared.find((s) => s < 300) ?? 0);
-  });
-
-  it.each(Object.entries(spec.errors ?? {}).flatMap(([s, types]) => types.map((t) => [t, s])))(
-    'domain error %s → %s',
-    async (type, status) => {
-      const res = await send(
-        await appWith(id, throwing(new DomainError(/** @type {any} */ (type)))),
-        id,
-      );
-      check(res, Number(status));
-      expect(res.body.type).toBe(`/problems/${type}`);
-    },
-  );
-
-  it.runIf(spec.guard)('CourseRoleGuard: not a member → 403, deleted course → 404', async () => {
-    const outsider = await appWith(id, async () => spec.result, { roleInCourse: async () => null });
-    const forbidden = await send(outsider, id);
-    check(forbidden, 403);
-    expect(forbidden.body.type).toBe('/problems/forbidden');
-    const deleted = await appWith(id, async () => spec.result, {
-      roleInCourse: throwing(new DomainError('not-found')),
-    });
-    check(await send(deleted, id), 404);
-  });
-
-  it('malformed request → 400 validation-error', async () => {
-    const app = await appWith(id, async () => spec.result);
-    const res = spec.body
-      ? await send(app, id, { body: { ...spec.body, unexpected: true } })
-      : spec.query
-        ? await request(app)
-            [spec.method](`/api/v1${spec.path}?page=101`)
-            .set('Authorization', `Bearer ${signToken()}`)
-        : await send(app, id, { path: spec.path.replace(/[0-9a-f-]{36}$/, 'not-a-uuid') });
-    check(res, 400);
-    expect(res.body.type).toBe('/problems/validation-error');
-  });
-
-  it('without access token → 401', async () => {
-    check(await send(await appWith(id, async () => spec.result), id, { token: false }), 401);
-  });
-
-  it.runIf(spec.body)('JSON over 100 KB → 413, text/plain → 415', async () => {
-    const app = await appWith(id, async () => spec.result);
-    check(await send(app, id, { body: { pad: 'x'.repeat(101 * 1024) } }), 413);
-    const text = request(app)
-      [spec.method](`/api/v1${spec.path}`)
-      .set('Authorization', `Bearer ${signToken()}`)
-      .set('Content-Type', 'text/plain')
-      .send('x');
-    check(await text, 415);
-  });
-
-  it('outdated X-App-Version → 426', async () => {
-    const app = await appWith(id, async () => spec.result);
-    check(await send(app, id).set('X-App-Version', '0.0.1'), 426);
-  });
-
-  it('rate limit exceeded → 429 with Retry-After', async () => {
-    const app = await appWith(id, async () => spec.result);
-    let res;
-    for (let i = 0; i < 130 && res?.status !== 429; i++) res = await send(app, id);
-    check(/** @type {import('supertest').Response} */ (res), 429);
-  });
-
-  it('unexpected error → 500 without details', async () => {
-    const res = await send(await appWith(id, throwing(new Error('boom: secret'))), id);
-    check(res, 500);
-    expect(res.text).not.toContain('secret');
-  });
-
-  it('PostgreSQL or Redis unavailable → 503', async () => {
-    const res = await send(
-      await appWith(id, throwing(new DomainError('service-unavailable', { retryAfter: 1 }))),
-      id,
-    );
-    check(res, 503);
-  });
-
-  it('covers every status declared in openapi.yaml', () => {
-    expect([...covered].sort()).toEqual(declared.sort());
-  });
-});
+describeOperations();
 
 describe('HTTP layer of the slice', () => {
   it('createCourse: Location of the new course; author passed to the service', async () => {
