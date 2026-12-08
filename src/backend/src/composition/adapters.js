@@ -1,6 +1,6 @@
 // Створення адаптерів Outbound (спільне для api.js і worker.js).
 import { createDb } from '../outbound/db/kysely.js';
-import { createRepositories } from '../outbound/db/repositories.js';
+import { createRepositories } from '../outbound/db/repositories/index.js';
 import { PgTransactionManager } from '../outbound/db/transactionManager.js';
 import { ConsoleMailSender } from '../outbound/mail/consoleMailSender.js';
 import { SmtpMailSender } from '../outbound/mail/smtpMailSender.js';

@@ -26,8 +26,8 @@ describe('createCore', () => {
   });
 
   it('business operations are explicit stubs until implemented', async () => {
-    const { courses } = createTestCore();
-    await expect(courses.accessPolicyService.roleInCourse('u', 'c')).rejects.toMatchObject({
+    const { generation } = createTestCore();
+    await expect(generation.budgetGuard.assertWithinBudget('c', 1)).rejects.toMatchObject({
       type: 'not-implemented',
     });
   });

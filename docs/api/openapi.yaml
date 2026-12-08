@@ -642,7 +642,11 @@ paths:
         - Courses
       operationId: joinCourse
       summary: Приєднання до курсу за кодом
-      description: Приєднує користувача до курсу з роллю коду запрошення, якщо код існує, не відкликаний і чинний.
+      description: >-
+        Приєднує користувача до курсу з роллю коду запрошення, якщо код існує, не відкликаний, чинний і курс не видалено
+        (інакше 422 invite-code-invalid без розрізнення причини); наявне членство → 409 already-member, одноразовий код
+        при цьому не використовується. Невдалі спроби (422) обмежено: 10 на годину на користувача і 50 на годину на IP
+        (SRS-NFR-SEC-08), далі → 429.
       x-srs:
         - SRS-FUN-05
       requestBody:
@@ -1123,7 +1127,7 @@ paths:
       operationId: removeMember
       summary: Виключення учасника
       description: |-
-        Виключає учасника з курсу; роль owner не знімається (409). В одній транзакції незавершені спроби учасника з питаннями курсу завершуються зі статусом expired без оновлення ReviewState, з'єднання учасника виключаються з кімнати курсу.
+        Виключає учасника з курсу; роль owner не знімається (409 owner-cannot-be-removed). В одній транзакції незавершені спроби учасника з питаннями курсу завершуються зі статусом expired без оновлення ReviewState, з'єднання учасника виключаються з кімнати курсу.
 
         Ролі: owner.
       x-srs:
@@ -4198,6 +4202,15 @@ components:
                 status: 409
                 detail: Спершу передайте власність співвикладачу.
                 instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
+                requestId: req-7f3a9c2e
+            ownerCannotBeRemoved:
+              summary: Owner не можна виключити
+              value:
+                type: /problems/owner-cannot-be-removed
+                title: Власника не можна виключити з курсу
+                status: 409
+                detail: Роль owner знімається лише передачею власності.
+                instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91/members/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a92
                 requestId: req-7f3a9c2e
             reportAlreadyOpen:
               summary: Повідомлення вже відкрите

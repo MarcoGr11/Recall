@@ -1,6 +1,7 @@
 // IpRateLimiter і UserRateLimiter (табл. 2.11, SRS-NFR-SEC-08): лічильники в Redis,
-// за його недоступності — у пам'яті процесу. Ліміти за поштовою адресою і невдалі входи —
-// тут само (§2.4 «Обмеження ресурсів»): ключ — SHA-256 адреси, а не сама адреса.
+// за його недоступності — у пам'яті процесу. Ліміти за поштовою адресою, невдалі входи і
+// невдалі приєднання за кодом запрошення — тут само (§2.4 «Обмеження ресурсів»); ключ
+// ліміту за адресою — SHA-256 адреси, а не сама адреса.
 import { createHash } from 'node:crypto';
 import { ipKeyGenerator, MemoryStore, rateLimit } from 'express-rate-limit';
 import { RedisStore } from 'rate-limit-redis';
@@ -78,6 +79,15 @@ const FAILED_ONLY = {
 };
 
 /**
+ * Невдалі приєднання за кодом запрошення (422): захист від перебору кодів (SRS-NFR-SEC-08).
+ * @type {Partial<import('express-rate-limit').Options>}
+ */
+const FAILED_JOIN = {
+  skipSuccessfulRequests: true,
+  requestWasSuccessful: (_req, res) => res.statusCode !== 422,
+};
+
+/**
  * Фабрика лімітерів з одним Redis-з'єднанням.
  * @param {import('ioredis').Redis | null} redis null — лише пам'ять процесу (тести)
  */
@@ -136,8 +146,19 @@ export function createRateLimiters(redis) {
       ],
       tokenConfirm: [make('token-confirm', 60, HOUR)],
     },
+    // Ліміти автентифікованих операцій після UserRateLimiter (SRS-NFR-SEC-08).
+    authenticated: {
+      join: [
+        make('join-fail-user', 10, HOUR, {
+          ...FAILED_JOIN,
+          keyGenerator: (req) => /** @type {any} */ (req).user.id,
+        }),
+        make('join-fail-ip', 50, HOUR, FAILED_JOIN),
+      ],
+    },
   };
 }
 
 /** @typedef {ReturnType<typeof createRateLimiters>} RateLimiters */
 /** @typedef {keyof RateLimiters['public']} PublicLimit */
+/** @typedef {keyof RateLimiters['authenticated']} UserLimit */

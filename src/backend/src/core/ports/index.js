@@ -154,8 +154,74 @@
  * @property {(kind: EmailTokenKind, tokenHash: Buffer) => Promise<EmailTokenRow | undefined>} findForUpdate
  * @property {(kind: EmailTokenKind, id: string) => Promise<void>} markUsed
  */
-/** Спільний для п'яти сервісів (табл. 2.4). @typedef {object} ICourseRepository */
-/** @typedef {object} IAttemptRepository */
+/** @typedef {'owner' | 'co_instructor' | 'student'} CourseRole */
+/** @typedef {{ page: number, limit: number }} PageRequest */
+
+/**
+ * Курс користувача; дати контрольних заходів — для правила завершеності (SRS-FUN-58).
+ * @typedef {object} MyCourseRow
+ * @property {string} id
+ * @property {string} title
+ * @property {CourseRole} role
+ * @property {Date} created_at
+ * @property {number} event_count
+ * @property {string | null} last_event_date YYYY-MM-DD
+ */
+
+/**
+ * @typedef {object} MemberRow
+ * @property {string} user_id
+ * @property {string} display_name
+ * @property {string} email
+ * @property {CourseRole} role
+ * @property {Date} joined_at
+ */
+
+/**
+ * @typedef {object} InviteCodeRow
+ * @property {string} id
+ * @property {string} course_id
+ * @property {string} code
+ * @property {Exclude<CourseRole, 'owner'>} role
+ * @property {Date} expires_at
+ * @property {Date | null} revoked_at
+ * @property {Date | null} used_at
+ * @property {Date} created_at
+ */
+
+/**
+ * Спільний для п'яти сервісів (табл. 2.4). Видалені курси (deleted_at) не повертаються.
+ * @typedef {object} ICourseRepository
+ * @property {(courseId: string, userId: string) => Promise<{ role: CourseRole | null } | undefined>} access
+ *   undefined — курсу немає або його видалено; role null — користувач не є учасником
+ * @property {(courseId: string) => Promise<{ id: string, title: string } | undefined>} lock
+ *   SELECT … FOR UPDATE невидаленого курсу: зміни складу курсу виконуються послідовно
+ * @property {(c: { title: string, createdBy: string, topics: string[] }) => Promise<{ id: string, created_at: Date }>} insert
+ * @property {(courseId: string, userId: string) => Promise<MyCourseRow | undefined>} findForUser
+ * @property {(userId: string, page: PageRequest) => Promise<{ items: MyCourseRow[], total: number }>} listForUser
+ * @property {(courseId: string, title: string) => Promise<void>} updateTitle
+ * @property {(courseId: string) => Promise<void>} softDelete
+ * @property {(courseId: string, page: PageRequest) => Promise<{ items: MemberRow[], total: number }>} listMembers
+ * @property {(courseId: string, userId: string) => Promise<CourseRole | undefined>} memberRole
+ * @property {(m: { courseId: string, userId: string, role: CourseRole }) => Promise<Date>} addMember
+ * @property {(courseId: string, userId: string) => Promise<void>} removeMember
+ * @property {(courseId: string, userId: string, role: CourseRole) => Promise<void>} setRole
+ * @property {(courseId: string, page: PageRequest) => Promise<{ items: InviteCodeRow[], total: number }>} listInviteCodes
+ * @property {(c: { courseId: string, code: string, role: Exclude<CourseRole, 'owner'>, expiresAt: Date,
+ *   createdAt: Date, createdBy: string }) => Promise<InviteCodeRow | undefined>} insertInviteCode undefined — код уже зайнятий
+ * @property {(courseId: string, inviteCodeId: string) => Promise<boolean>} revokeInviteCode
+ *   false — коду в цьому курсі немає
+ * @property {(courseId: string) => Promise<void>} revokeAllInviteCodes
+ * @property {(code: string) => Promise<(InviteCodeRow & { course_title: string }) | undefined>} findInviteCodeForUpdate
+ *   лише для невидаленого курсу
+ * @property {(inviteCodeId: string, userId: string) => Promise<void>} markInviteCodeUsed
+ */
+
+/**
+ * @typedef {object} IAttemptRepository
+ * @property {(f: { courseId: string, userId?: string }) => Promise<number>} expireInProgressForCourse
+ *   незавершені спроби курсу або з його питаннями → expired без оновлення ReviewState (SRS-FUN-66, SRS-FUN-67)
+ */
 /** @typedef {object} IReviewStateRepository */
 /** Не повертає ознаку правильної відповіді (ISP, SRS-FUN-14). @typedef {object} IQuestionReadRepository */
 /** @typedef {object} IQuestionWriteRepository */
@@ -167,6 +233,13 @@
  *   meta?: Record<string, unknown> }) => Promise<void>} record
  */
 /** @typedef {object} IGenerationJobRepository */
+
+/**
+ * Кімнати курсів Socket.io (SRS-FUN-66, SRS-FUN-67): виклик — після COMMIT.
+ * @typedef {object} ICourseRooms
+ * @property {(courseId: string) => void} closeCourse усі з'єднання залишають кімнату курсу
+ * @property {(courseId: string, userId: string) => void} removeUser з'єднання користувача залишають кімнату
+ */
 
 /**
  * Адаптери, які отримує createCore (Composition Root).
@@ -190,6 +263,7 @@
  * @property {IAntiCheatEventRepository} antiCheatEventRepository
  * @property {IAuditLogRepository} auditLogRepository
  * @property {IGenerationJobRepository} generationJobRepository
+ * @property {ICourseRooms} [courseRooms] Лише в Backend API (кімнати Socket.io).
  */
 
 export {};
