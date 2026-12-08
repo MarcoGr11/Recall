@@ -122,11 +122,8 @@ function services(repo, extra = {}) {
   const audit = /** @type {any[]} */ ([]);
   const deps = /** @type {any} */ ({
     courseRepository: repo,
-    attemptRepository: {
-      expireInProgressForCourse: async (/** @type {any} */ f) => {
-        order.push(`expire:${f.userId ?? '*'}`);
-        return 1;
-      },
+    expireAttempts: async (/** @type {any} */ f) => {
+      order.push(`expire:${f.userId ?? '*'}`);
     },
     transactionManager: {
       run: async (/** @type {() => any} */ fn) => {

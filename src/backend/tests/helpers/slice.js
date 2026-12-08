@@ -81,7 +81,7 @@ export function contractSlice(SLICE) {
         },
       );
 
-      it('malformed request → 400 validation-error', async () => {
+      it.runIf(declared.includes(400))('malformed request → 400 validation-error', async () => {
         const app = await appWith(id, async () => spec.result);
         const res = spec.body
           ? await send(app, id, { body: { ...spec.body, unexpected: true } })
@@ -89,7 +89,9 @@ export function contractSlice(SLICE) {
             ? await request(app)
                 [spec.method](`/api/v1${spec.path}?page=101`)
                 .set('Authorization', `Bearer ${signToken()}`)
-            : await send(app, id, { path: spec.path.replace(/[0-9a-f-]{36}$/, 'not-a-uuid') });
+            : await send(app, id, {
+                path: spec.path.replace(/[0-9a-f-]{36}(?!.*[0-9a-f-]{36})/, 'not-a-uuid'),
+              });
         check(res, 400);
         expect(res.body.type).toBe('/problems/validation-error');
       });

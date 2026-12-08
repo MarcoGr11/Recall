@@ -35,7 +35,8 @@ export function createCore(a, config) {
   const progressPublisher = new ProgressPublisher();
   const contentAuditLog = new ContentAuditLog(a);
   const budgetGuard = new BudgetGuard({ ...a, budget: config.budget });
-  const testDeliveryService = new TestDeliveryService(a);
+  const attemptService = new AttemptService({ ...a, progressPublisher });
+  const testDeliveryService = new TestDeliveryService({ ...a, attemptService });
   const authService = new AuthService({
     ...a,
     allowedEmailDomains: config.allowedEmailDomains,
@@ -51,6 +52,7 @@ export function createCore(a, config) {
         ...a,
         contentAuditLog,
         reauthenticate: (userId, password) => authService.reauthenticate(userId, password),
+        expireAttempts: (f) => attemptService.expireForCourse(f),
       }),
       invitationService: new InvitationService({ ...a, contentAuditLog }),
     },
@@ -61,7 +63,7 @@ export function createCore(a, config) {
     },
     testing: {
       testDeliveryService,
-      attemptService: new AttemptService({ ...a, progressPublisher }),
+      attemptService,
       mockTestService: new MockTestService({ ...a, testDeliveryService }),
     },
     scheduling: { dailyPlanPrioritizer: new DailyPlanPrioritizer(a) },

@@ -993,7 +993,7 @@ Refresh-токен — випадковий рядок з 32 байтів (base6
 | API-REQ-40 | GET | `/attempts/{attemptId}` | — | Стан спроби і питання без ознаки правильності | student | AttemptController |
 | API-REQ-41 | POST | `/attempts/{attemptId}/answers` | body: `questionId`: string(uuid), `optionIds`: string(uuid)[] (1…8, унікальні) | Фіксація відповіді | student | AttemptController |
 | API-REQ-42 | POST | `/attempts/{attemptId}/completion` | — | Завершення спроби, оновлення ReviewState | student | AttemptController |
-| API-REQ-43 | POST | `/attempts/{attemptId}/events` | body: `events`: AttemptEvent[] (1…100) | Пакет подій антисписування | student | AntiCheatController |
+| API-REQ-43 | POST | `/attempts/{attemptId}/events` | body: `events`: AttemptEvent[] (1…100) — mock_test; `totals` {exitCount, awayMs} — daily_plan і practice | Пакет подій або накопичувальні значення антисписування | student | AntiCheatController |
 | API-REQ-44 | GET | `/courses/{courseId}/mock-tests` | query `page`: integer(1…100, за замовч. 1); query `limit`: integer(1…100, за замовч. 20) | Опубліковані пробні тести | owner, co_instructor, student | MockTestController |
 | API-REQ-45 | PUT | `/courses/{courseId}/control-events/{controlEventId}/mock-test` | body: `sourceTestId`: string(uuid) | Публікація пробного тесту за зразком | owner, co_instructor | MockTestController |
 | API-REQ-46 | GET | `/courses/{courseId}/heatmap` | query `page`: integer(1…100, за замовч. 1); query `limit`: integer(1…100, за замовч. 20) | Теплова карта засвоєння | owner, co_instructor | MonitoringController |
@@ -1446,6 +1446,7 @@ erDiagram
         timestamptz finished_at "NULL"
         smallint exit_count ">= 0"
         integer away_ms ">= 0"
+        jsonb result "NULL до завершення"
     }
     attempt_questions {
         uuid attempt_id PK,FK
@@ -1605,6 +1606,7 @@ erDiagram
 | attempts | course_id, mode, control_event_id | uuid, attempt_mode, uuid | CHECK ((mode = 'daily_plan') = (course_id IS NULL)); CHECK ((mode = 'mock_test') = (control_event_id IS NOT NULL)) | План на день охоплює кілька курсів; пробний тест прив'язано до заходу |
 | attempts | status, started_at, deadline_at, finished_at | attempt_status, timestamptz | CHECK (deadline_at > started_at); CHECK ((status = 'in_progress') = (finished_at IS NULL)) | Серверний таймер: `deadline_at := started_at + time_limit_minutes` зразка для mock_test, `started_at + min(2 хв × кількість питань, 60 хв)` для daily_plan і practice ([SRS-FUN-15](./srs.md#srs-fun-15)) |
 | attempts | exit_count, away_ms | smallint, integer | NOT NULL DEFAULT 0; CHECK (>= 0) | Агрегат антисписування: для daily_plan і practice — накопичувальні значення клієнта (UPDATE … SET exit_count = greatest(exit_count, :v)), для mock_test — обчислюється з attempt_events ([SRS-FUN-39](./srs.md#srs-fun-39)) |
+| attempts | result | jsonb | NULL; CHECK ((status = 'in_progress') = (result IS NULL)) | Збережений результат спроби (`AttemptResult` без розбору питань): записується алгоритмом завершення (підрозділ 2.8.1) і повертається повторним завершенням без перерахунку ([SRS-NFR-REL-01](./srs.md#srs-nfr-rel-01)) |
 | attempt_questions | attempt_id, question_id | uuid | PK; FK → attempts CASCADE, questions | Питання, видані в спробі |
 | attempt_questions | position, option_order | smallint, smallint[] | UNIQUE (attempt_id, position); option_order NOT NULL | Збережений рандомізований порядок питань і варіантів ([SRS-FUN-13](./srs.md#srs-fun-13)) |
 | answers | attempt_id, question_id | uuid | FK (attempt_id, question_id) → attempt_questions; UNIQUE (attempt_id, question_id); UNIQUE (id, question_id) | Ідемпотентна відповідь ([SRS-FUN-16](./srs.md#srs-fun-16)) |
@@ -1695,7 +1697,7 @@ erDiagram
 
 1. `BEGIN`; `A := SELECT … FROM attempts WHERE id = attemptId AND user_id = userId FOR UPDATE`.
 2. Якщо `A = NULL` — `ROLLBACK`, відповідь 404; кінець.
-3. Якщо `A.status ≠ 'in_progress'` — `ROLLBACK`, відповідь — збережений `Result` (повторне завершення не змінює ReviewState); кінець.
+3. Якщо `A.status ≠ 'in_progress'` — `ROLLBACK`, відповідь — збережений `Result` (`A.result`; повторне завершення не змінює ReviewState); кінець.
 4. `today := Date(now, Europe/Kyiv)`; `T := {q.topic_id : q ∈ questions ⋈ attempt_questions(A)}`; `n := |T|`. Якщо `n = 0` — `ROLLBACK`, відповідь 500 (порушення інваріанта «спроба містить ≥ 1 питання»); кінець.
 5. `Upd := (A.mode ∈ {'daily_plan', 'mock_test'}) AND (cause ≠ 'removal')`.
 6. Для `i := 1, …, n`:
@@ -1707,7 +1709,7 @@ erDiagram
    6. Якщо `q ≥ 3`: `R.interval_days := 1` при `R.repetitions = 0`; `R.interval_days := 6` при `R.repetitions = 1`; інакше `R.interval_days := min(365, ⌈R.interval_days × R.ef⌉)` (EF до оновлення). Далі `R.repetitions := R.repetitions + 1`; `R.ef := Round(R.ef + 0,1 − (5 − q) × (0,08 + (5 − q) × 0,02), 2)`; якщо `R.ef < 1,30` — `R.ef := 1,30`.
    7. Якщо `q < 3`: `R.repetitions := 0`; `R.interval_days := 1`; `R.ef` не змінюється.
    8. `R.next_review := today + R.interval_days`; `R.last_quality := q`; `R.reviewed_on := today`; `UPSERT review_states`; `Result[i] := (T[i], correct, total, q, TRUE, R)`.
-7. Якщо `now ≤ A.deadline_at AND cause = 'user'` — `A.status := 'finished'`, інакше `A.status := 'expired'`; `A.finished_at := now`; `COMMIT`.
+7. Якщо `now ≤ A.deadline_at AND cause = 'user'` — `A.status := 'finished'`, інакше `A.status := 'expired'`; `A.finished_at := now`; `A.result := Result`; `COMMIT`.
 8. Якщо `COMMIT` завершився помилкою (PostgreSQL недоступний, конфлікт серіалізації) — відповідь 503 з `Retry-After`; стан не змінено. Інакше — відповідь 200 з `Result`; кінець.
 
 Цикл кроку 6 обмежено `n ≤ 100` (кількість питань спроби). Той самий алгоритм виконує задача maintenance для спроб з `deadline_at < now` (підрозділ 2.3.2, `cause := 'timer'`), а CourseService під час виключення учасника і видалення курсу — у своїй транзакції з `cause := 'removal'`; в обох випадках `userId := A.user_id`. Блокування рядка спроби `FOR UPDATE` і перевірка статусу на кроці 3 гарантують одне оновлення ReviewState на спробу за паралельних запитів завершення, а умова `R.reviewed_on = today` на кроці 6.4 — не більше одного оновлення теми на добу, тому послідовні спроби одного вечора не множать інтервал (тест-кейс С-1 VER-11). Межа 365 днів і тип `numeric(4,2)` виключають переповнення `integer` і `numeric` за будь-якої кількості оновлень.
@@ -1721,7 +1723,7 @@ flowchart TD
     lockA --> c1{"A = NULL"}
     c1 -- так --> o404[/"ROLLBACK; відповідь 404"/] --> f(["Кінець"])
     c1 -- ні --> c2{"A.status ≠ 'in_progress'"}
-    c2 -- так --> oSaved[/"ROLLBACK; збережений Result"/] --> f
+    c2 -- так --> oSaved[/"ROLLBACK; збережений Result (A.result)"/] --> f
     c2 -- ні --> init["today := Date(now, Europe/Kyiv)<br/>T := теми питань спроби A; n := |T|"]
     init --> c0{"n = 0"}
     c0 -- так --> o500[/"ROLLBACK; відповідь 500"/] --> f
@@ -1748,7 +1750,7 @@ flowchart TD
     loop -- "цикл завершено" --> c8{"now ≤ A.deadline_at AND cause = 'user'"}
     c8 -- так --> stF["A.status := 'finished'"] --> commit
     c8 -- ні --> stE["A.status := 'expired'"] --> commit
-    commit["A.finished_at := now; COMMIT"] --> c9{"COMMIT = OK"}
+    commit["A.finished_at := now; A.result := Result<br/>COMMIT"] --> c9{"COMMIT = OK"}
     c9 -- ні --> o503[/"Відповідь 503, Retry-After"/] --> f
     c9 -- так --> out[/"Відповідь 200: Result"/] --> f
 ```

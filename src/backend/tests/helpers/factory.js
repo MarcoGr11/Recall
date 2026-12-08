@@ -147,6 +147,10 @@ export async function createAttempt(
       started_at: new Date(now - 60_000),
       deadline_at: new Date(now + 3_600_000),
       finished_at: status === 'in_progress' ? null : new Date(now),
+      result:
+        status === 'in_progress'
+          ? null
+          : JSON.stringify({ correctCount: 0, totalQuestions: questionIds.length, topics: [] }),
     })
     .returning('id')
     .executeTakeFirstOrThrow();
@@ -157,7 +161,7 @@ export async function createAttempt(
         attempt_id: id,
         question_id: questionId,
         position: i + 1,
-        option_order: [1, 2, 3, 4],
+        option_order: [1, 2],
       })
       .execute();
   return /** @type {string} */ (id);

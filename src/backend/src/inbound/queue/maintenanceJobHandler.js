@@ -1,7 +1,7 @@
 // MaintenanceJobHandler (Generation Worker, §2.3.2): щохвилини — завершення прострочених
-// спроб (результат expiredAttemptIds для JobEventsListener) і повторна постановка задач
-// generation_jobs у стані queued, старших за 1 хв; щодоби о 03:00 Europe/Kyiv — видалення
-// подій антисписування за строком (SRS-FUN-49). Каркас: лише журнал і порожній результат.
+// спроб за §2.8.1 з причиною timer (SRS-FUN-15); результат expiredAttemptIds передає
+// JobEventsListener у ProgressPublisher процесу Backend API. Повторна постановка задач
+// generation_jobs і щодобове видалення подій антисписування (SRS-FUN-49) — наступні зрізи.
 import { requestContext } from '../../config/logger.js';
 
 export const SCHEDULES = /** @type {const} */ ({
@@ -14,9 +14,12 @@ export const SCHEDULES = /** @type {const} */ ({
  * @returns {(job: import('bullmq').Job) => Promise<{ expiredAttemptIds: string[] }>}
  */
 export const createMaintenanceJobHandler =
-  ({ logger }) =>
+  ({ core, logger }) =>
   (job) =>
     requestContext.run({ requestId: String(job.id) }, async () => {
-      logger.debug({ job: job.name }, 'maintenance tick (not implemented yet)');
-      return { expiredAttemptIds: [] };
+      if (job.name !== SCHEDULES.minutely.id) return { expiredAttemptIds: [] };
+      const expiredAttemptIds = await core.testing.attemptService.expireOverdue();
+      if (expiredAttemptIds.length)
+        logger.info({ count: expiredAttemptIds.length }, 'overdue attempts expired');
+      return { expiredAttemptIds };
     });
