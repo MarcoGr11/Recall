@@ -1,5 +1,5 @@
 // Правила модуля courses: коди запрошення (SRS-FUN-04, SRS-FUN-05), завершеність курсу
-// (SRS-FUN-58), подання курсу, учасника і коду у відповідях API.
+// (SRS-FUN-58), порядок тем (SRS-FUN-07), подання курсу, учасника, коду, теми і заходу в API.
 import { randomInt } from 'node:crypto';
 import { DomainError } from '../../errors/index.js';
 
@@ -87,6 +87,38 @@ export const toInviteCode = (/** @type {import('../../ports/index.js').InviteCod
   revokedAt: c.revoked_at?.toISOString() ?? null,
   usedAt: c.used_at?.toISOString() ?? null,
   createdAt: c.created_at.toISOString(),
+});
+
+/** Найбільша кількість тем курсу (TopicList.maxItems, Topic.position ≤ 500). */
+export const MAX_TOPICS = 500;
+
+/**
+ * Новий порядок тем: тема стає на позицію position (1…n), решта зсуваються; позиція понад n —
+ * у кінець переліку. Перелік лишається щільним 1…n (рішення автора 08.12.2026).
+ * @param {string[]} ids ідентифікатори за поточним position @param {string} id
+ * @param {number | undefined} position
+ */
+export function placeTopic(ids, id, position) {
+  const rest = ids.filter((x) => x !== id);
+  const at = Math.min(position ?? rest.length + 1, rest.length + 1) - 1;
+  return [...rest.slice(0, at), id, ...rest.slice(at)];
+}
+
+export const toTopic = (/** @type {import('../../ports/index.js').TopicRow} */ t) => ({
+  id: t.id,
+  title: t.title,
+  position: t.position,
+  archivedAt: t.archived_at?.toISOString() ?? null,
+});
+
+export const toControlEvent = (
+  /** @type {import('../../ports/index.js').ControlEventRow} */ e,
+) => ({
+  id: e.id,
+  type: e.type,
+  title: e.title,
+  eventDate: e.event_date,
+  topicIds: e.topic_ids,
 });
 
 /** @template T @param {{ items: T[], total: number }} r @param {{ page: number, limit: number }} p */

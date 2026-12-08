@@ -1,6 +1,9 @@
 // Модуль generation (табл. 2.2): GenerationJobService, BudgetGuard, ModerationService.
 import { NotImplementedError } from '../../errors/index.js';
 
+export { ModerationService } from './moderationService.js';
+export { optionsError } from './rules.js';
+
 /** Резерв найгіршої вартості задачі в станах queued і processing, USD (ADR-001). */
 export const JOB_RESERVE_USD = 0.024;
 
@@ -35,19 +38,6 @@ export class GenerationJobService {
    * @param {BudgetGuard} deps.budgetGuard
    * @param {import('../../ports/index.js').IGenerationJobRepository} deps.generationJobRepository
    * @param {import('../../ports/index.js').IJobQueue} deps.jobQueue
-   */
-  constructor(deps) {
-    this.deps = deps;
-  }
-}
-
-/** Модерація чернеток, ручне створення та імпорт питань (SRS-FUN-28, SRS-FUN-56…57). */
-export class ModerationService {
-  /**
-   * @param {object} deps
-   * @param {import('../../ports/index.js').IQuestionWriteRepository} deps.questionWriteRepository
-   * @param {import('../courses/index.js').ContentAuditLog} deps.contentAuditLog
-   * @param {import('../../ports/index.js').ITransactionManager} deps.transactionManager
    */
   constructor(deps) {
     this.deps = deps;

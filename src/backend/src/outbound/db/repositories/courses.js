@@ -1,5 +1,7 @@
-// PgCourseRepository: courses, course_members, invite_codes, topics (§2.7). Видалені курси
-// (deleted_at) не повертаються жодним читанням (SRS-FUN-66).
+// PgCourseRepository: courses, course_members, invite_codes, topics, control_events,
+// control_event_topics (§2.7). Видалені курси (deleted_at) не повертаються жодним читанням
+// (SRS-FUN-66); теми і заходи читаються лише в межах курсу зі шляху.
+import { sql } from 'kysely';
 import { PgRepository } from './base.js';
 
 /** @typedef {import('../../../core/ports/index.js').ICourseRepository} ICourseRepository */
@@ -14,6 +16,8 @@ const INVITE_FIELDS = /** @type {const} */ ([
   'used_at',
   'created_at',
 ]);
+
+const TOPIC_FIELDS = /** @type {const} */ (['id', 'title', 'position', 'archived_at']);
 
 /** @param {{ page: number, limit: number }} p */
 const offset = (p) => (p.page - 1) * p.limit;
@@ -291,5 +295,177 @@ export class PgCourseRepository extends PgRepository {
       .set({ used_at: new Date(), used_by: userId })
       .where('id', '=', inviteCodeId)
       .execute();
+  }
+
+  // ---------- теми ----------
+
+  /** @type {ICourseRepository['listTopics']} */
+  listTopics(courseId, includeArchived) {
+    let query = this.tx
+      .executor()
+      .selectFrom('topics')
+      .select(TOPIC_FIELDS)
+      .where('course_id', '=', courseId);
+    if (!includeArchived) query = query.where('archived_at', 'is', null);
+    return query.orderBy('position').execute();
+  }
+
+  /** @type {ICourseRepository['findTopics']} */
+  async findTopics(courseId, ids) {
+    if (!ids.length) return [];
+    return this.tx
+      .executor()
+      .selectFrom('topics')
+      .select(TOPIC_FIELDS)
+      .where('course_id', '=', courseId)
+      .where('id', 'in', ids)
+      .execute();
+  }
+
+  /** @type {ICourseRepository['insertTopic']} */
+  insertTopic({ courseId, title, position }) {
+    return this.tx
+      .executor()
+      .insertInto('topics')
+      .values({ course_id: courseId, title, position })
+      .returning(TOPIC_FIELDS)
+      .executeTakeFirstOrThrow();
+  }
+
+  /** @type {ICourseRepository['updateTopic']} */
+  updateTopic(topicId, { title, archived }) {
+    return this.tx
+      .executor()
+      .updateTable('topics')
+      .set({
+        ...(title !== undefined && { title }),
+        ...(archived !== undefined && {
+          archived_at: archived ? sql`COALESCE(archived_at, now())` : null,
+        }),
+        updated_at: new Date(),
+      })
+      .where('id', '=', topicId)
+      .returning(TOPIC_FIELDS)
+      .executeTakeFirstOrThrow();
+  }
+
+  /**
+   * UNIQUE (course_id, position) перевіряється для кожного рядка: спершу позиції стають
+   * від'ємними, потім отримують нові значення.
+   * @type {ICourseRepository['reorderTopics']}
+   */
+  async reorderTopics(courseId, orderedIds) {
+    const db = this.tx.executor();
+    await db
+      .updateTable('topics')
+      .set({ position: sql`-position` })
+      .where('course_id', '=', courseId)
+      .execute();
+    await sql`UPDATE topics t SET position = v.pos, updated_at = now()
+      FROM unnest(${orderedIds}::uuid[]) WITH ORDINALITY AS v(id, pos)
+      WHERE t.id = v.id AND t.course_id = ${courseId}`.execute(db);
+  }
+
+  // ---------- контрольні заходи ----------
+
+  /** Заходи курсу з темами за їх position (M:N control_event_topics). @param {string} courseId */
+  #events(courseId) {
+    return this.tx
+      .executor()
+      .selectFrom('control_events as e')
+      .where('e.course_id', '=', courseId)
+      .select([
+        'e.id',
+        'e.type',
+        'e.title',
+        'e.event_date',
+        /** @type {import('kysely').RawBuilder<string[]>} */ (
+          sql`COALESCE((SELECT array_agg(ct.topic_id::text ORDER BY t.position)
+            FROM control_event_topics ct JOIN topics t ON t.id = ct.topic_id
+            WHERE ct.control_event_id = e.id), '{}')`
+        ).as('topic_ids'),
+      ]);
+  }
+
+  /** @type {ICourseRepository['listControlEvents']} */
+  async listControlEvents(courseId, page) {
+    const [items, count] = await Promise.all([
+      this.#events(courseId)
+        .orderBy('e.event_date')
+        .orderBy('e.id')
+        .limit(page.limit)
+        .offset(offset(page))
+        .execute(),
+      this.tx
+        .executor()
+        .selectFrom('control_events')
+        .where('course_id', '=', courseId)
+        .select((eb) => eb.fn.countAll().as('n'))
+        .executeTakeFirstOrThrow(),
+    ]);
+    return { items, total: Number(count.n) };
+  }
+
+  /** @type {ICourseRepository['findControlEvent']} */
+  findControlEvent(courseId, eventId) {
+    return this.#events(courseId).where('e.id', '=', eventId).executeTakeFirst();
+  }
+
+  /** @type {ICourseRepository['insertControlEvent']} */
+  async insertControlEvent({ courseId, type, title, eventDate }) {
+    const row = await this.tx
+      .executor()
+      .insertInto('control_events')
+      .values({ course_id: courseId, type, title, event_date: eventDate })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    return row.id;
+  }
+
+  /** @type {ICourseRepository['updateControlEvent']} */
+  async updateControlEvent(eventId, { type, title, eventDate }) {
+    await this.tx
+      .executor()
+      .updateTable('control_events')
+      .set({
+        ...(type !== undefined && { type }),
+        ...(title !== undefined && { title }),
+        ...(eventDate !== undefined && { event_date: eventDate }),
+        updated_at: new Date(),
+      })
+      .where('id', '=', eventId)
+      .execute();
+  }
+
+  /** @type {ICourseRepository['setControlEventTopics']} */
+  async setControlEventTopics(courseId, eventId, topicIds) {
+    const db = this.tx.executor();
+    await db.deleteFrom('control_event_topics').where('control_event_id', '=', eventId).execute();
+    await db
+      .insertInto('control_event_topics')
+      .values(
+        topicIds.map((topicId) => ({
+          control_event_id: eventId,
+          topic_id: topicId,
+          course_id: courseId,
+        })),
+      )
+      .execute();
+  }
+
+  /** @type {ICourseRepository['controlEventHasDependencies']} */
+  async controlEventHasDependencies(eventId) {
+    const { rows } = await sql`SELECT
+      EXISTS (SELECT 1 FROM source_tests WHERE control_event_id = ${eventId})
+      OR EXISTS (SELECT 1 FROM mock_tests WHERE control_event_id = ${eventId})
+      OR EXISTS (SELECT 1 FROM attempts WHERE control_event_id = ${eventId}) AS has`.execute(
+      this.tx.executor(),
+    );
+    return Boolean(/** @type {any} */ (rows[0]).has);
+  }
+
+  /** @type {ICourseRepository['deleteControlEvent']} */
+  async deleteControlEvent(eventId) {
+    await this.tx.executor().deleteFrom('control_events').where('id', '=', eventId).execute();
   }
 }

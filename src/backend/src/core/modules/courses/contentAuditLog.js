@@ -3,8 +3,9 @@
 /**
  * @typedef {object} AuditEntry
  * @property {string} actorId
- * @property {'create' | 'update' | 'delete' | 'revoke' | 'leave' | 'transfer_ownership'} action
- * @property {'course' | 'member' | 'invite_code'} entity
+ * @property {'create' | 'update' | 'delete' | 'revoke' | 'leave' | 'transfer_ownership' | 'archive'
+ *   | 'unarchive' | 'retire'} action
+ * @property {'course' | 'member' | 'invite_code' | 'topic' | 'control_event' | 'question'} entity
  * @property {string} entityId для member — ідентифікатор користувача, курс — у meta
  * @property {Record<string, unknown>} [meta]
  */

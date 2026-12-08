@@ -6,7 +6,8 @@ import { PgAuditLogRepository } from './auditLog.js';
 import { PgCourseRepository } from './courses.js';
 import { PgAttemptRepository } from './attempts.js';
 import { PgReviewStateRepository } from './reviewStates.js';
-import { PgQuestionReadRepository, PgQuestionWriteRepository } from './questions.js';
+import { PgQuestionReadRepository } from './questionsRead.js';
+import { PgQuestionWriteRepository } from './questionsWrite.js';
 import { PgAntiCheatEventRepository } from './antiCheatEvents.js';
 import { PgGenerationJobRepository } from './generationJobs.js';
 

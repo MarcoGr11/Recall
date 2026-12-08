@@ -215,6 +215,46 @@
  * @property {(code: string) => Promise<(InviteCodeRow & { course_title: string }) | undefined>} findInviteCodeForUpdate
  *   лише для невидаленого курсу
  * @property {(inviteCodeId: string, userId: string) => Promise<void>} markInviteCodeUsed
+ * @property {(courseId: string, includeArchived: boolean) => Promise<TopicRow[]>} listTopics
+ *   за зростанням position
+ * @property {(courseId: string, ids: string[]) => Promise<TopicRow[]>} findTopics
+ *   лише теми цього курсу; чужі ідентифікатори не повертаються
+ * @property {(t: { courseId: string, title: string, position: number }) => Promise<TopicRow>} insertTopic
+ * @property {(topicId: string, t: { title?: string, archived?: boolean }) => Promise<TopicRow>} updateTopic
+ *   archived: true — archived_at := COALESCE(archived_at, now()), false — NULL
+ * @property {(courseId: string, orderedIds: string[]) => Promise<void>} reorderTopics
+ *   position := індекс + 1 для всіх тем курсу (UNIQUE (course_id, position) не відкладене)
+ * @property {(courseId: string, page: PageRequest) => Promise<{ items: ControlEventRow[], total: number }>} listControlEvents
+ *   за зростанням event_date
+ * @property {(courseId: string, eventId: string) => Promise<ControlEventRow | undefined>} findControlEvent
+ * @property {(e: { courseId: string, type: ControlEventType, title: string, eventDate: string })
+ *   => Promise<string>} insertControlEvent
+ * @property {(eventId: string, e: { type?: ControlEventType, title?: string, eventDate?: string })
+ *   => Promise<void>} updateControlEvent
+ * @property {(courseId: string, eventId: string, topicIds: string[]) => Promise<void>} setControlEventTopics
+ *   замінює перелік тем заходу (M:N control_event_topics)
+ * @property {(eventId: string) => Promise<boolean>} controlEventHasDependencies
+ *   зразки тестів, пробний тест або спроби (SRS-FUN-64)
+ * @property {(eventId: string) => Promise<void>} deleteControlEvent
+ */
+
+/**
+ * @typedef {object} TopicRow
+ * @property {string} id
+ * @property {string} title
+ * @property {number} position
+ * @property {Date | null} archived_at
+ */
+
+/** @typedef {'current' | 'module' | 'credit' | 'exam'} ControlEventType */
+
+/**
+ * @typedef {object} ControlEventRow
+ * @property {string} id
+ * @property {ControlEventType} type
+ * @property {string} title
+ * @property {string} event_date YYYY-MM-DD
+ * @property {string[]} topic_ids за position теми
  */
 
 /**
@@ -223,8 +263,65 @@
  *   незавершені спроби курсу або з його питаннями → expired без оновлення ReviewState (SRS-FUN-66, SRS-FUN-67)
  */
 /** @typedef {object} IReviewStateRepository */
-/** Не повертає ознаку правильної відповіді (ISP, SRS-FUN-14). @typedef {object} IQuestionReadRepository */
-/** @typedef {object} IQuestionWriteRepository */
+/** @typedef {'single' | 'multi'} QuestionType */
+/** @typedef {'draft' | 'approved' | 'rejected' | 'retired'} QuestionStatus */
+
+/**
+ * Питання для owner і co_instructor: з ознакою правильності варіантів.
+ * @typedef {object} QuestionRow
+ * @property {string} id
+ * @property {string} topic_id
+ * @property {QuestionType} type
+ * @property {QuestionStatus} status
+ * @property {'lecture' | 'source_test' | 'manual'} source
+ * @property {string} stem
+ * @property {string | null} explanation
+ * @property {number} version
+ * @property {string | null} generation_job_id
+ * @property {string | null} reject_reason
+ * @property {string | null} replaces_question_id
+ * @property {Date} created_at
+ * @property {{ id: string, text: string, is_correct: boolean, position: number }[]} options
+ */
+
+/**
+ * Питання для видачі студенту: без ознаки правильності (SRS-FUN-14).
+ * @typedef {object} QuestionView
+ * @property {string} id
+ * @property {string} topic_id
+ * @property {QuestionType} type
+ * @property {string} stem
+ * @property {{ id: string, text: string, position: number }[]} options
+ */
+
+/**
+ * Не повертає ознаку правильної відповіді (ISP, SRS-FUN-14).
+ * @typedef {object} IQuestionReadRepository
+ * @property {(f: { courseId: string, topicIds?: string[], today: string }) => Promise<QuestionView[]>} listAvailable
+ *   approved питання неархівних тем невидаленого курсу; питання source_test — лише після дати
+ *   контрольного заходу зразка (резерв пробного тесту, SRS-FUN-36, GAP-43)
+ */
+
+/**
+ * @typedef {object} IQuestionWriteRepository
+ * @property {(courseId: string, f: { status: QuestionStatus, topicId?: string,
+ *   generationJobId?: string }, page: PageRequest) => Promise<{ items: QuestionRow[], total: number }>} list
+ * @property {(courseId: string, questionId: string) => Promise<QuestionRow | undefined>} findForUpdate
+ *   SELECT … FOR UPDATE питання курсу
+ * @property {(courseId: string, topicId: string) => Promise<{ id: string, stem: string }[]>} listStems
+ *   draft і approved питання теми — для попередження про дублікати (SRS-FUN-78)
+ * @property {(q: { courseId: string, topicId: string, type: QuestionType, stem: string,
+ *   explanation: string | null, options: { text: string, isCorrect: boolean }[], authorId: string,
+ *   replacesQuestionId: string | null }) => Promise<string>} insertManual
+ *   approved, source manual, created_by = approved_by = автор (SRS-FUN-56)
+ * @property {(questionId: string, q: { topicId?: string, type?: QuestionType, stem?: string,
+ *   explanation?: string | null, options?: { text: string, isCorrect: boolean }[] }) => Promise<void>} update
+ *   version := version + 1; options — заміна всіх варіантів чернетки
+ * @property {(questionId: string, texts: string[]) => Promise<void>} updateOptionTexts
+ *   тексти варіантів за position схваленого питання
+ * @property {(questionId: string) => Promise<void>} retire status retired, version + 1
+ * @property {(questionId: string) => Promise<number>} voidAnswers answers.voided := true
+ */
 /** @typedef {object} IAntiCheatEventRepository */
 /**
  * Журнал дій і подій безпеки (§2.4); `recall_app` має лише INSERT і SELECT.
