@@ -1541,7 +1541,7 @@ paths:
       operationId: createControlEvent
       summary: Створення контрольного заходу
       description: |-
-        Створює захід з датою і темами цього курсу; тема іншого курсу → 422.
+        Створює захід з датою і темами цього курсу; тема іншого курсу або архівна тема → 422 invalid-reference.
 
         Ролі: owner, co_instructor.
       x-srs:
@@ -1607,7 +1607,7 @@ paths:
       operationId: updateControlEvent
       summary: Зміна контрольного заходу
       description: |-
-        Змінює тип, назву, дату або теми заходу.
+        Змінює тип, назву, дату або теми заходу; новий перелік тем замінює попередній. Тема іншого курсу або нова архівна тема → 422 invalid-reference; архівна тема, вже прив'язана до заходу, може лишитися в переліку.
 
         Ролі: owner, co_instructor.
       x-srs:
@@ -2337,7 +2337,7 @@ paths:
       operationId: createQuestion
       summary: Ручне створення питання
       description: |-
-        Створює питання викладача в темі курсу одразу зі статусом approved, source = manual, approved_by і created_by — автор дії. Валідація та сама, що для згенерованих питань: single — рівно один правильний варіант, multi — щонайменше один; архівна тема → 422. Схоже питання (J ≥ 0,8) позначається duplicateOfId. Дія фіксується в журналі.
+        Створює питання викладача в темі курсу одразу зі статусом approved, source = manual, approved_by і created_by — автор дії. Валідація та сама, що для згенерованих питань: single — рівно один правильний варіант, multi — щонайменше один (інакше 400); тема іншого курсу або архівна тема, replacesQuestionId не вилученого питання курсу → 422 invalid-reference. Схоже питання тієї самої теми (J ≥ 0,8 з чернетками і схваленими питаннями) позначається duplicateOfId лише у відповіді на створення. Дія фіксується в журналі.
 
         Ролі: owner, co_instructor.
       x-srs:
@@ -2680,7 +2680,7 @@ paths:
       operationId: updateQuestion
       summary: Редагування питання
       description: |-
-        Редагує чернетку з перевіркою версії (оптимістичне блокування). Для схваленого питання дозволено змінювати лише текстові поля (stem, explanation, тексти варіантів options[].text) без зміни типу, теми, кількості і правильності варіантів; version збільшується на 1, відповіді зберігаються. Інша зміна схваленого питання, а також редагування відхиленого або вилученого → 422 question-not-editable.
+        Редагує чернетку з перевіркою версії (оптимістичне блокування). Для схваленого питання дозволено змінювати лише текстові поля (stem, explanation, тексти варіантів options[].text) без зміни типу, теми, кількості і правильності варіантів; version збільшується на 1, відповіді зберігаються. Інша зміна схваленого питання, а також редагування відхиленого або вилученого → 422 question-not-editable; нова тема чернетки іншого курсу або архівна → 422 invalid-reference.
 
         Ролі: owner, co_instructor.
       x-srs:
@@ -4372,6 +4372,18 @@ components:
                 detail: Новим власником може бути лише співвикладач курсу.
                 instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
                 requestId: req-7f3a9c2e
+            invalidReference:
+              summary: Недійсне посилання в тілі запиту
+              value:
+                type: /problems/invalid-reference
+                title: Недійсне посилання в тілі запиту
+                status: 422
+                detail: Ідентифікатор у тілі запиту не належить курсу або об'єкт недоступний.
+                instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91/control-events
+                requestId: req-7f3a9c2e
+                errors:
+                  - pointer: /topicIds/1
+                    detail: Тема не належить курсу або архівна
             termsVersionMismatch:
               summary: Застаріла версія умов
               value:
@@ -5105,7 +5117,7 @@ components:
           type: integer
           minimum: 1
           maximum: 500
-          description: За відсутності — в кінець переліку.
+          description: Наступні теми зсуваються; за відсутності або понад кількість тем — у кінець переліку. Курс містить не більше 500 тем (інакше 400).
     TopicUpdate:
       type: object
       additionalProperties: false
@@ -5118,6 +5130,7 @@ components:
           type: integer
           minimum: 1
           maximum: 500
+          description: Нова позиція теми; теми між старою і новою позиціями зсуваються, позиція понад кількість тем — кінець переліку.
         archived:
           type: boolean
           description: Архівація (true) або її скасування (false) (SRS-FUN-64).
