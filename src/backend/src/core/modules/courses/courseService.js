@@ -24,6 +24,7 @@ export class CourseService {
   /**
    * @param {object} deps
    * @param {import('../../ports/index.js').ICourseRepository} deps.courseRepository
+   * @param {import('../../ports/index.js').IUserRepository} deps.userRepository
    * @param {import('../../ports/index.js').ITransactionManager} deps.transactionManager
    * @param {import('./contentAuditLog.js').ContentAuditLog} deps.contentAuditLog
    * @param {import('../../ports/index.js').ICourseRooms} [deps.courseRooms]
@@ -32,6 +33,7 @@ export class CourseService {
    * @param {(userId: string, password: string) => Promise<void>} [deps.reauthenticate]
    *   повторна автентифікація паролем (identity), 403 reauthentication-failed
    * @param {(f: { courseId: string, userId?: string }) => Promise<void>} deps.expireAttempts
+   * @param {(courseId: string) => Promise<number>} [deps.cancelGeneration] задачі генерації в черзі → dead
    *   незавершені спроби курсу → expired з результатом без оновлення ReviewState (testing, §2.8.1)
    */
   constructor(deps) {
@@ -51,6 +53,9 @@ export class CourseService {
    */
   async createCourse(userId, { title, topics = [] }) {
     return this.deps.transactionManager.run(async () => {
+      // Паралельне видалення облікового запису: курс без дієздатного власника (BR-10).
+      if (!(await this.deps.userRepository.lockActive(userId, 'share')))
+        throw new DomainError('unauthorized');
       const course = await this.deps.courseRepository.insert({
         title,
         createdBy: userId,
@@ -83,7 +88,8 @@ export class CourseService {
   }
 
   /**
-   * SRS-FUN-66: deleted_at, незавершені спроби → expired, коди відкликано — в одній транзакції;
+   * SRS-FUN-66: deleted_at, незавершені спроби → expired, коди відкликано, задачі генерації в
+   * черзі → dead — в одній транзакції;
    * після COMMIT з'єднання залишають кімнату курсу.
    * @param {string} userId @param {string} courseId
    */
@@ -93,6 +99,7 @@ export class CourseService {
       await this.deps.courseRepository.softDelete(courseId);
       await this.deps.courseRepository.revokeAllInviteCodes(courseId);
       await this.deps.expireAttempts({ courseId });
+      await this.deps.cancelGeneration?.(courseId);
       await this.#audit(userId, 'delete', 'course', courseId);
     });
     this.deps.courseRooms?.closeCourse(courseId);
@@ -112,7 +119,11 @@ export class CourseService {
       const repo = this.deps.courseRepository;
       // Роль owner могла змінитися паралельним запитом після CourseRoleGuard.
       if ((await repo.memberRole(courseId, userId)) !== 'owner') throw new DomainError('forbidden');
-      if ((await repo.memberRole(courseId, newOwnerId)) !== 'co_instructor')
+      // Новий власник не видаляє обліковий запис паралельно (BR-10): FOR SHARE до перевірки ролі.
+      if (
+        !(await this.deps.userRepository.lockActive(newOwnerId, 'share')) ||
+        (await repo.memberRole(courseId, newOwnerId)) !== 'co_instructor'
+      )
         throw new DomainError('transfer-target-invalid');
       // Спершу знімається роль owner: частковий унікальний індекс course_members_owner_key.
       await repo.setRole(courseId, userId, 'co_instructor');

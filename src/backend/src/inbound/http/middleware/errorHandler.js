@@ -3,9 +3,34 @@
 import { DomainError } from '../../../core/errors/index.js';
 import { PROBLEMS } from '../problems.js';
 
-/** Помилки express.json і заголовків → тип проблеми. @param {any} err */
+// Тимчасові збої PostgreSQL і мережі (§2.5.1): SQLSTATE класів 08 (з'єднання), 40 (відкат
+// транзакції: deadlock, серіалізація), 57 (втручання оператора, statement_timeout), мережеві
+// коди Node.js і тайм-аути драйвера pg. Повтор запиту безпечний → 503 з Retry-After.
+const TRANSIENT_SQLSTATE = /^(08|40|57)[0-9A-Z]{3}$/;
+const TRANSIENT_NET = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EPIPE',
+  'EHOSTUNREACH',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+]);
+const TRANSIENT_PG =
+  /^(Query read timeout|timeout exceeded when trying to connect|Connection terminated|Client has encountered a connection error)/;
+export const TRANSIENT_RETRY_AFTER = 2;
+
+/** @param {any} err */
+export const isTransient = (err) =>
+  TRANSIENT_SQLSTATE.test(err?.code ?? '') ||
+  TRANSIENT_NET.has(err?.code) ||
+  TRANSIENT_PG.test(err?.message ?? '');
+
+/** Помилки express.json, заголовків і тимчасові збої → тип проблеми. @param {any} err */
 function toDomain(err) {
   if (err instanceof DomainError) return err;
+  if (isTransient(err))
+    return new DomainError('service-unavailable', { retryAfter: TRANSIENT_RETRY_AFTER });
   if (err?.type === 'entity.too.large') return new DomainError('payload-too-large');
   if (err?.type === 'entity.parse.failed')
     return new DomainError('validation-error', {
@@ -22,6 +47,8 @@ export const errorHandler = (logger) => (err, req, res, _next) => {
   const sub = /** @type {any} */ (req).user?.id;
 
   if (!domain) logger.error({ err }, 'unhandled error');
+  else if (status === 503 && !(err instanceof DomainError))
+    logger.warn({ err, status, type }, 'transient failure');
   else if ([401, 403, 404, 429].includes(status))
     logger.warn({ status, type, sub }, 'request rejected');
 

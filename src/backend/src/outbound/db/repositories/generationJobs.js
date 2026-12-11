@@ -174,13 +174,17 @@ export class PgGenerationJobRepository extends PgRepository {
   lockForProcessing(jobId) {
     return /** @type {any} */ (
       this.#jobs()
+        .innerJoin('courses as c', 'c.id', 'j.course_id')
         .leftJoin('lecture_materials as m', 'm.id', 'j.lecture_material_id')
+        .leftJoin('topics as t', 't.id', 'm.topic_id')
         .leftJoin('source_tests as s', 's.id', 'j.source_test_id')
         .select(FIELDS)
         .select([
           'j.lecture_material_id',
           'j.source_test_id',
           'm.topic_id',
+          'c.deleted_at as course_deleted_at',
+          't.archived_at as topic_archived_at',
           sql`coalesce(m.storage_key, s.storage_key)`.as('storage_key'),
           sql`coalesce(m.text_tokens, s.text_tokens)`.as('text_tokens'),
         ])
@@ -188,6 +192,18 @@ export class PgGenerationJobRepository extends PgRepository {
         .forUpdate('j')
         .executeTakeFirst()
     );
+  }
+
+  /** @type {IGenerationJobRepository['killQueuedForCourse']} */
+  async killQueuedForCourse(courseId, reason) {
+    const r = await this.tx
+      .executor()
+      .updateTable('generation_jobs')
+      .set({ status: 'dead', error: reason, finished_at: new Date() })
+      .where('course_id', '=', courseId)
+      .where('status', '=', 'queued')
+      .executeTakeFirst();
+    return Number(r.numUpdatedRows);
   }
 
   /** @type {IGenerationJobRepository['update']} */

@@ -14,7 +14,11 @@ import { LocalFileStorage } from '../outbound/storage/localFileStorage.js';
  *   redis: import('ioredis').Redis }} options
  */
 export function buildAdapters({ env, logger, poolMax, redis }) {
-  const db = createDb({ connectionString: env.DATABASE_URL, max: poolMax });
+  const db = createDb({
+    connectionString: env.DATABASE_URL,
+    max: poolMax,
+    onError: (err) => logger.warn({ err }, 'idle PostgreSQL connection lost'),
+  });
   const transactionManager = new PgTransactionManager(db);
   const mailSender =
     env.MAIL_TRANSPORT === 'smtp'

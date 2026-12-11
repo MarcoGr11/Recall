@@ -47,6 +47,12 @@ export function createCore(a, config) {
     attemptService,
     dailyPlanPrioritizer,
   });
+  const generationJobService = new GenerationJobService({
+    ...a,
+    budgetGuard,
+    budget: config.budget,
+    generation: config.generation ?? GENERATION_DEFAULTS,
+  });
   const authService = new AuthService({
     ...a,
     allowedEmailDomains: config.allowedEmailDomains,
@@ -63,17 +69,13 @@ export function createCore(a, config) {
         contentAuditLog,
         reauthenticate: (userId, password) => authService.reauthenticate(userId, password),
         expireAttempts: (f) => attemptService.expireForCourse(f),
+        cancelGeneration: (courseId) => generationJobService.cancelForCourse(courseId),
       }),
       invitationService: new InvitationService({ ...a, contentAuditLog }),
     },
     generation: {
       budgetGuard,
-      generationJobService: new GenerationJobService({
-        ...a,
-        budgetGuard,
-        budget: config.budget,
-        generation: config.generation ?? GENERATION_DEFAULTS,
-      }),
+      generationJobService,
       moderationService: new ModerationService({ ...a, contentAuditLog }),
     },
     testing: {

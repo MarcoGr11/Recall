@@ -30,6 +30,7 @@ function setup({ owns = false, reauth = async () => {} } = {}) {
         },
       },
       userRepository: {
+        lockActive: step('lockUser', { id: U }),
         ownsCourses: step('ownsCourses', owns),
         pseudonymize: step('pseudonymize', ['c1', 'c2']),
       },
@@ -54,6 +55,7 @@ describe('PrivacyService.deleteAccount (SRS-FUN-48)', () => {
     expect(log).toEqual([
       'reauth',
       'begin',
+      'lockUser',
       'ownsCourses',
       'expireAttempts',
       'revokeTokens',
@@ -82,6 +84,6 @@ describe('PrivacyService.deleteAccount (SRS-FUN-48)', () => {
     await expect(service.deleteAccount(U, 'pw')).rejects.toMatchObject({
       type: 'owner-has-courses',
     });
-    expect(log).toEqual(['reauth', 'begin', 'ownsCourses']);
+    expect(log).toEqual(['reauth', 'begin', 'lockUser', 'ownsCourses']);
   });
 });

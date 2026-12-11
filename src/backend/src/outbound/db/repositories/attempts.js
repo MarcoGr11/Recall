@@ -275,7 +275,8 @@ export class PgAttemptRepository extends PgRepository {
 
   /**
    * За спаданням started_at; correctCount незавершеної спроби — 0: кількість правильних
-   * відповідей до завершення не розкривається (SRS-FUN-14).
+   * відповідей до завершення не розкривається (SRS-FUN-14). Спроби видалених курсів не
+   * показуються (рішення 11.12.2026); daily_plan без курсу (course_id NULL) — показується.
    * @type {IAttemptRepository['listForUser']}
    */
   async listForUser(userId, page) {
@@ -298,16 +299,20 @@ export class PgAttemptRepository extends PgRepository {
             .select((s) => s.fn.countAll().as('n'))
             .as('total_questions'),
         ])
+        .leftJoin('courses as c', 'c.id', 'a.course_id')
         .where('a.user_id', '=', userId)
+        .where('c.deleted_at', 'is', null)
         .orderBy('a.started_at', 'desc')
         .orderBy('a.id')
         .limit(page.limit)
         .offset((page.page - 1) * page.limit)
         .execute(),
       db
-        .selectFrom('attempts')
+        .selectFrom('attempts as a')
+        .leftJoin('courses as c', 'c.id', 'a.course_id')
         .select((eb) => eb.fn.countAll().as('n'))
-        .where('user_id', '=', userId)
+        .where('a.user_id', '=', userId)
+        .where('c.deleted_at', 'is', null)
         .executeTakeFirstOrThrow(),
     ]);
     return {
