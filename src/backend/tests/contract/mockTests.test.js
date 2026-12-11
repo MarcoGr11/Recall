@@ -235,6 +235,40 @@ describe('uploadSourceTest (multipart зі структурою, SRS-FUN-10, SRS
     check(await req, 400);
   });
 
+  it('structure as an application/json part with a file name (FormData Blob) → 201', async () => {
+    /** @type {any[]} */ let args = [];
+    const res = await request(await app(async (...a) => ((args = a), SOURCE_TEST)))
+      .post(url)
+      .set('Authorization', `Bearer ${signToken()}`)
+      .field('timeLimitMinutes', '40')
+      .attach('structure', Buffer.from(JSON.stringify(STRUCTURE)), {
+        filename: 'blob',
+        contentType: 'application/json',
+      })
+      .attach('file', pdf, { filename: 'x.pdf', contentType: 'application/pdf' });
+    check(res, 201);
+    expect(args[4]).toEqual({ timeLimitMinutes: 40, structure: STRUCTURE });
+  });
+
+  it('structure part of another type or an unexpected file part → 400 with pointer', async () => {
+    const a = await app(async () => SOURCE_TEST);
+    const auth = { Authorization: `Bearer ${signToken()}` };
+    const wrongType = await request(a)
+      .post(url)
+      .set(auth)
+      .field('timeLimitMinutes', '40')
+      .attach('structure', Buffer.from('[]'), { filename: 's.txt', contentType: 'text/plain' })
+      .attach('file', pdf, { filename: 'x.pdf', contentType: 'application/pdf' });
+    check(wrongType, 400);
+    expect(wrongType.body.errors[0].pointer).toBe('/structure');
+    const extra = await request(a)
+      .post(url)
+      .set(auth)
+      .attach('note', pdf, { filename: 'n.pdf', contentType: 'application/pdf' });
+    check(extra, 400);
+    expect(extra.body.errors[0].pointer).toBe('/note');
+  });
+
   it('no file part → 400', async () => {
     const res = await request(await app(async () => SOURCE_TEST))
       .post(url)

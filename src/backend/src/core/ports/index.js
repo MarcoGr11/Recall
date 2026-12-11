@@ -125,6 +125,12 @@
  * @property {(id: string) => Promise<void>} markEmailVerified
  * @property {(id: string, passwordHash: string) => Promise<void>} setPasswordHash
  * @property {(id: string, termsVersion: string) => Promise<void>} acceptTerms
+ * @property {(id: string) => Promise<boolean>} ownsCourses
+ *   користувач — owner щонайменше одного невидаленого курсу (SRS-FUN-48 → 409)
+ * @property {(id: string) => Promise<string[]>} pseudonymize
+ *   SRS-FUN-48: видаляє членство, ReviewState, підтвердження засвоєння, події антисписування
+ *   і токени пошти; email := deleted-<id>@invalid, display_name := «Видалений користувач»,
+ *   deleted_at := now(); повертає курси видаленого членства
  */
 
 /**
@@ -380,7 +386,7 @@
 /**
  * Методи читання спроби приймають userId (§2.3.3): чужа спроба не повертається.
  * @typedef {object} IAttemptRepository
- * @property {(f: { courseId: string, userId?: string }) => Promise<{ id: string, user_id: string }[]>} listInProgressForCourse
+ * @property {(f: { courseId?: string, userId?: string }) => Promise<{ id: string, user_id: string }[]>} listInProgressForCourse
  *   незавершені спроби курсу або з його питаннями (SRS-FUN-66, SRS-FUN-67)
  * @property {(now: Date, limit: number) => Promise<{ id: string, user_id: string }[]>} listOverdue
  *   in_progress з deadline_at < now (SRS-FUN-15)

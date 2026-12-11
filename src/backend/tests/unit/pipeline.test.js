@@ -42,9 +42,9 @@ describe('HTTP pipeline', () => {
 
   it('authenticated route → 501 not-implemented', async () => {
     const res = await request(await createTestApp())
-      .post('/api/v1/me/deletion')
+      .post(`/api/v1/courses/${COURSE_ID}/copies`)
       .set(auth())
-      .send({ password: 'Kv9#plume-river' });
+      .send({ title: 'Бази даних 2027' });
     expect(res.status).toBe(501);
     expect(res.body.type).toBe('/problems/not-implemented');
   });

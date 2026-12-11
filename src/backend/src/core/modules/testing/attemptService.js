@@ -171,9 +171,9 @@ export class AttemptService {
   }
 
   /**
-   * Виключення учасника або видалення курсу (SRS-FUN-66, SRS-FUN-67): у транзакції
-   * CourseService незавершені спроби → expired з результатом, без оновлення ReviewState.
-   * @param {{ courseId: string, userId?: string }} f
+   * Виключення учасника, видалення курсу або облікового запису (SRS-FUN-66, 67, 48): у транзакції
+   * CourseService чи PrivacyService незавершені спроби → expired з результатом, без оновлення
+   * ReviewState. @param {{ courseId?: string, userId?: string }} f
    */
   async expireForCourse(f) {
     const repo = this.deps.attemptRepository;

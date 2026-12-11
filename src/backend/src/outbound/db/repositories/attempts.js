@@ -23,7 +23,7 @@ const ATTEMPT_FIELDS = /** @type {const} */ ([
 export class PgAttemptRepository extends PgRepository {
   /**
    * Незавершені спроби курсу (practice, mock_test) і спроби плану на день з питаннями курсу
-   * (SRS-FUN-66, SRS-FUN-67).
+   * (SRS-FUN-66, SRS-FUN-67); без courseId — усі незавершені спроби користувача (SRS-FUN-48).
    * @type {IAttemptRepository['listInProgressForCourse']}
    */
   async listInProgressForCourse({ courseId, userId }) {
@@ -31,8 +31,9 @@ export class PgAttemptRepository extends PgRepository {
       .executor()
       .selectFrom('attempts')
       .select(['id', 'user_id'])
-      .where('status', '=', 'in_progress')
-      .where((eb) =>
+      .where('status', '=', 'in_progress');
+    if (courseId)
+      query = query.where((eb) =>
         eb.or([
           eb('course_id', '=', courseId),
           eb.exists(

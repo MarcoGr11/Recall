@@ -87,7 +87,13 @@ export function createCore(a, config) {
       masteryService: new MasteryService({ ...a, contentAuditLog }),
       antiCheatEventService: new AntiCheatEventService({ ...a, progressPublisher }),
     },
-    privacy: { privacyService: new PrivacyService(a) },
+    privacy: {
+      privacyService: new PrivacyService({
+        ...a,
+        reauthenticate: (userId, password) => authService.reauthenticate(userId, password),
+        expireAttempts: (userId) => attemptService.expireForCourse({ userId }),
+      }),
+    },
     platform: { healthService: new HealthService(a) },
   };
 }
