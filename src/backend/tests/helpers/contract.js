@@ -35,5 +35,6 @@ export function assertMatchesContract(op, res) {
   const [type, media] = Object.entries(declared.content)[0];
   expect(res.headers['content-type'], where).toContain(type);
   const validate = ajv.compile(fix(media.schema));
-  expect(validate(res.body), `${where}: ${ajv.errorsText(validate.errors)}`).toBe(true);
+  const body = type.includes('json') ? res.body : res.text; // text/csv — рядок
+  expect(validate(body), `${where}: ${ajv.errorsText(validate.errors)}`).toBe(true);
 }

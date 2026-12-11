@@ -43,6 +43,7 @@ export function createCore(a, config) {
   const dailyPlanPrioritizer = new DailyPlanPrioritizer(a);
   const testDeliveryService = new TestDeliveryService({
     ...a,
+    progressPublisher,
     attemptService,
     dailyPlanPrioritizer,
   });
@@ -83,7 +84,7 @@ export function createCore(a, config) {
     scheduling: { dailyPlanPrioritizer },
     monitoring: {
       progressPublisher,
-      masteryService: new MasteryService(a),
+      masteryService: new MasteryService({ ...a, contentAuditLog }),
       antiCheatEventService: new AntiCheatEventService({ ...a, progressPublisher }),
     },
     privacy: { privacyService: new PrivacyService(a) },

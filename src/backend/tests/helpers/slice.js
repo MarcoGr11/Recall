@@ -13,7 +13,7 @@ import { operations } from './openapi.js';
  * guard — маршрут з courseId і x-roles: 403 і 404 дає також CourseRoleGuard. reserved — коди,
  * оголошені в контракті без умови в документації: у зрізі не виникають і не перевіряються.
  * headers — заголовки кожного запиту операції (наприклад, Idempotency-Key).
- * @typedef {Record<string, { path: string, method: 'get' | 'post' | 'patch' | 'delete',
+ * @typedef {Record<string, { path: string, method: 'get' | 'post' | 'put' | 'patch' | 'delete',
  *   body?: object, query?: string, headers?: Record<string, string>, service: string,
  *   fn: string, result?: unknown,
  *   guard?: boolean, errors?: Record<number, string[]>, reserved?: number[] }>} Slice

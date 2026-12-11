@@ -22,6 +22,7 @@
     "test:unit": "vitest run --config src/backend/vitest.config.js --project unit",
     "test:contract": "vitest run --config src/backend/vitest.config.js --project contract",
     "test:integration": "vitest run --config src/backend/vitest.config.js --project integration",
+    "perf": "PERF=1 vitest run --config src/backend/vitest.config.js --project perf",
     "test:coverage": "vitest run --config src/backend/vitest.config.js --project unit --coverage",
     "db:migrate": "npm run db:migrate -w src/backend",
     "db:seed": "npm run db:seed -w src/backend",
@@ -64,8 +65,14 @@
     "lint-staged": "17.7.0",
     "nock": "15.0.7",
     "prettier": "3.10.2",
+    "socket.io-client": "4.8.4",
     "supertest": "7.3.2",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
+  },
+  "overrides": {
+    "engine.io-client": {
+      "ws": "8.23.1"
+    }
   }
 }

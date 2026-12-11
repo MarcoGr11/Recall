@@ -20,6 +20,10 @@ export default defineConfig({
           hookTimeout: 60_000,
         },
       },
+      // Замір продуктивності — лише вручну: npm run perf.
+      ...(process.env.PERF
+        ? [{ extends: true, test: { name: 'perf', include: ['tests/perf/**/*.perf.js'] } }]
+        : []),
     ],
     coverage: {
       provider: 'v8',
