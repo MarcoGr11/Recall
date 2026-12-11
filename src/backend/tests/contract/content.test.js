@@ -1,8 +1,8 @@
 // Зріз 3 «Теми, контрольні заходи і питання вручну» ↔ docs/api/openapi.yaml (набір перевірок —
 // tests/helpers/slice.js) і особливості HTTP-шару зрізу: схеми QuestionCreate і QuestionUpdate
 // з правилом правильних варіантів (§2.7.1), ролі x-roles, параметри query. Бізнес-логіку на
-// реальній БД перевіряє tests/integration/content.test.js. Лекційні матеріали і зразки тестів
-// (тег Content) реалізуються в наступних зрізах і поки повертають 501.
+// реальній БД перевіряє tests/integration/content.test.js. Лекційні матеріали — зріз 6
+// (tests/contract/generation.test.js), зразки тестів — наступні зрізи (501).
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { COURSE_ID, createTestApp, signToken, USER_ID } from '../helpers/app.js';
@@ -180,7 +180,7 @@ const SLICE = {
 
 const { send, describeOperations } = contractSlice(SLICE);
 
-it('slice covers Content operations except lecture materials and source tests', () => {
+it('slice covers Content operations except lecture materials (slice 6) and source tests', () => {
   const content = operations()
     .filter((o) => o.op.tags?.includes('Content'))
     .map((o) => o.operationId);

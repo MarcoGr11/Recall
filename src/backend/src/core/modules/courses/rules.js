@@ -123,3 +123,17 @@ export const toControlEvent = (
 
 /** @template T @param {{ items: T[], total: number }} r @param {{ page: number, limit: number }} p */
 export const toPage = (r, p) => ({ items: r.items, page: p.page, limit: p.limit, total: r.total });
+
+/** @param {import('../../ports/index.js').LectureMaterialRow} m */
+export const toLectureMaterial = (m) => ({
+  id: m.id,
+  topicId: m.topic_id,
+  fileName: m.original_name,
+  sizeBytes: m.size_bytes,
+  pageCount: m.page_count,
+  textTokens: m.text_tokens,
+  uploadedAt: m.created_at.toISOString(),
+});
+
+/** Обмеження вилученого тексту PDF (SRS-FUN-51). */
+export const PDF_LIMITS = Object.freeze({ pages: 60, tokens: 40_000 });

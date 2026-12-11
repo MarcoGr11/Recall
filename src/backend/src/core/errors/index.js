@@ -23,6 +23,7 @@ export const PROBLEM_TYPES = /** @type {const} */ ([
   'owner-cannot-leave',
   'owner-cannot-be-removed',
   'report-already-open',
+  'question-not-draft',
   'payload-too-large',
   'unsupported-media-type',
   'email-domain-not-allowed',
@@ -79,5 +80,24 @@ export class BudgetExceededError extends DomainError {
   /** @param {number} retryAfter секунди до 00:00 UTC */
   constructor(retryAfter) {
     super('budget-exceeded', { retryAfter });
+  }
+}
+
+/**
+ * Помилка порту ILlmClient (§2.8.3, крок 7): адаптер класифікує відповідь провайдера, Core
+ * вирішує, повторювати задачу чи перевести в dead.
+ * kind: rejected — HTTP 400, 401, 403; rate-limited — 429; unavailable — 5xx або мережа;
+ * timeout — тайм-аут виклику.
+ */
+export class LlmError extends Error {
+  /**
+   * @param {'rejected' | 'rate-limited' | 'unavailable' | 'timeout'} kind
+   * @param {{ status?: number, retryAfterMs?: number, cause?: unknown }} [options]
+   */
+  constructor(kind, { status, retryAfterMs, cause } = {}) {
+    super(`LLM ${kind}${status ? ` (HTTP ${status})` : ''}`, { cause });
+    this.kind = kind;
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
 }

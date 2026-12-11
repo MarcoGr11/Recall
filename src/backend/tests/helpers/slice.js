@@ -12,8 +12,10 @@ import { operations } from './openapi.js';
  * operationId → запит, сервіс Core і метод, успішний результат, доменні помилки сервісу.
  * guard — маршрут з courseId і x-roles: 403 і 404 дає також CourseRoleGuard. reserved — коди,
  * оголошені в контракті без умови в документації: у зрізі не виникають і не перевіряються.
+ * headers — заголовки кожного запиту операції (наприклад, Idempotency-Key).
  * @typedef {Record<string, { path: string, method: 'get' | 'post' | 'patch' | 'delete',
- *   body?: object, query?: string, service: string, fn: string, result?: unknown,
+ *   body?: object, query?: string, headers?: Record<string, string>, service: string,
+ *   fn: string, result?: unknown,
  *   guard?: boolean, errors?: Record<number, string[]>, reserved?: number[] }>} Slice
  */
 
@@ -24,6 +26,7 @@ export function contractSlice(SLICE) {
     const { method, query = '' } = SLICE[id];
     const req = request(app)[method](`/api/v1${path}${query}`);
     if (token) req.set('Authorization', `Bearer ${signToken()}`);
+    if (SLICE[id].headers) req.set(SLICE[id].headers);
     return body === undefined ? req : req.send(body);
   }
 
@@ -106,6 +109,7 @@ export function contractSlice(SLICE) {
         const text = request(app)
           [spec.method](`/api/v1${spec.path}`)
           .set('Authorization', `Bearer ${signToken()}`)
+          .set(spec.headers ?? {})
           .set('Content-Type', 'text/plain')
           .send('x');
         check(await text, 415);

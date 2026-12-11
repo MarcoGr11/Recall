@@ -1,14 +1,16 @@
 // CourseService (табл. 2.11): курси і склад курсу — створення, читання, зміна назви, видалення
 // (SRS-FUN-66), учасники (SRS-FUN-76), виключення і вихід (SRS-FUN-67, SRS-FUN-69), передача
 // власності (SRS-FUN-65); теми з архівацією і контрольні заходи (SRS-FUN-07, SRS-FUN-08,
-// SRS-FUN-64). Матеріали і зразки — наступні зрізи.
+// SRS-FUN-64); лекційні матеріали PDF (SRS-FUN-09, SRS-FUN-51). Зразки — наступні зрізи.
 import { DomainError } from '../../errors/index.js';
 import {
   kyivToday,
   MAX_TOPICS,
+  PDF_LIMITS,
   placeTopic,
   toControlEvent,
   toCourse,
+  toLectureMaterial,
   toMember,
   toPage,
   toTopic,
@@ -23,6 +25,8 @@ export class CourseService {
    * @param {import('../../ports/index.js').ITransactionManager} deps.transactionManager
    * @param {import('./contentAuditLog.js').ContentAuditLog} deps.contentAuditLog
    * @param {import('../../ports/index.js').ICourseRooms} [deps.courseRooms]
+   * @param {import('../../ports/index.js').IFileStorage} deps.fileStorage
+   * @param {import('../../ports/index.js').IPdfTextExtractor} deps.pdfTextExtractor
    * @param {(userId: string, password: string) => Promise<void>} [deps.reauthenticate]
    *   повторна автентифікація паролем (identity), 403 reauthentication-failed
    * @param {(f: { courseId: string, userId?: string }) => Promise<void>} deps.expireAttempts
@@ -269,6 +273,77 @@ export class CourseService {
       await repo.deleteControlEvent(eventId);
       await this.#audit(userId, 'delete', 'control_event', eventId, { courseId });
     });
+  }
+
+  /**
+   * DF-01, крок 4: тема курсу (інакше 404), не архівна (422 invalid-reference, рішення
+   * 11.12.2026); текстовий шар у worker_threads (SRS-FUN-51); файл переноситься в сховище до
+   * транзакції і видаляється при її відкаті; матеріал і журнал — в одній транзакції.
+   * @param {string} userId @param {string} courseId @param {string} topicId
+   * @param {{ path: string, originalName: string, size: number }} file
+   */
+  async uploadLectureMaterial(userId, courseId, topicId, file) {
+    const [topic] = await this.deps.courseRepository.findTopics(courseId, [topicId]);
+    if (!topic) throw new DomainError('not-found');
+    if (topic.archived_at)
+      throw new DomainError('invalid-reference', {
+        errors: [{ pointer: '/topicId', detail: 'Тема архівна' }],
+      });
+    // Пошкоджений PDF або тайм-аут вилучення — текстовий шар недоступний.
+    const pdf = await this.deps.pdfTextExtractor.extract(file.path).catch(() => null);
+    const text = pdf?.text.trim() ?? '';
+    if (!pdf || !text) throw new DomainError('pdf-no-text-layer');
+    const textTokens = Math.ceil(text.length / 3);
+    if (pdf.pageCount > PDF_LIMITS.pages || textTokens > PDF_LIMITS.tokens)
+      throw new DomainError('pdf-too-long');
+
+    const { key, sha256 } = await this.deps.fileStorage.save(file.path);
+    try {
+      return await this.deps.transactionManager.run(async () => {
+        await this.#lock(courseId);
+        const m = await this.deps.courseRepository.insertLectureMaterial({
+          courseId,
+          topicId,
+          storageKey: key,
+          originalName: file.originalName,
+          sizeBytes: file.size,
+          pageCount: pdf.pageCount,
+          textTokens,
+          contentSha256: sha256,
+          uploadedBy: userId,
+        });
+        await this.#audit(userId, 'create', 'lecture_material', m.id, { courseId, topicId });
+        return toLectureMaterial(m);
+      });
+    } catch (err) {
+      await this.deps.fileStorage.remove(key).catch(() => {});
+      throw err;
+    }
+  }
+
+  /** SRS-FUN-09. @param {string} courseId @param {PageRequest} page */
+  async listLectureMaterials(courseId, page) {
+    const r = await this.deps.courseRepository.listLectureMaterials(courseId, page);
+    return toPage({ ...r, items: r.items.map(toLectureMaterial) }, page);
+  }
+
+  /**
+   * Лише без задач генерації, інакше 409 has-dependencies (SRS-FUN-64); файл видаляється
+   * після COMMIT.
+   * @param {string} userId @param {string} courseId @param {string} materialId
+   */
+  async deleteLectureMaterial(userId, courseId, materialId) {
+    const repo = this.deps.courseRepository;
+    const m = await this.deps.transactionManager.run(async () => {
+      await this.#lock(courseId);
+      const row = await repo.findLectureMaterial(courseId, materialId);
+      if (!row) throw new DomainError('not-found');
+      if (await repo.lectureMaterialHasJobs(materialId)) throw new DomainError('has-dependencies');
+      await repo.deleteLectureMaterial(materialId);
+      await this.#audit(userId, 'delete', 'lecture_material', materialId, { courseId });
+      return row;
+    });
+    await this.deps.fileStorage.remove(m.storage_key).catch(() => {});
   }
 
   // ---------- внутрішні кроки ----------

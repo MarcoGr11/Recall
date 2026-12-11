@@ -22,6 +22,7 @@ export const PROBLEMS = {
   'owner-cannot-leave': [409, 'Власник не може вийти з курсу'],
   'owner-cannot-be-removed': [409, 'Власника не можна виключити з курсу'],
   'report-already-open': [409, 'Повідомлення вже відкрито'],
+  'question-not-draft': [409, 'Питання не є чернеткою'],
   'payload-too-large': [413, 'Тіло запиту завелике'],
   'unsupported-media-type': [415, 'Непідтримуваний тип вмісту'],
   'email-domain-not-allowed': [422, 'Домен пошти не дозволено'],

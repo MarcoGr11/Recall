@@ -21,6 +21,7 @@
 /**
  * @typedef {object} IJobQueue
  * @property {(name: 'generation', data: Record<string, unknown>, options: EnqueueOptions) => Promise<void>} enqueue
+ *   повторна постановка з тим самим jobId не створює нової задачі
  * @property {() => Promise<void>} ping Перевірка доступності Redis (HealthService).
  */
 
@@ -47,11 +48,22 @@
  * Журнал процесу (pino): Core пише збої фонових дій, наприклад надсилання листа після відповіді.
  * @typedef {object} ILogger
  * @property {(obj: object, msg: string) => void} warn
+ * @property {(obj: object, msg: string) => void} error
  */
 
 /**
+ * Ключ ідемпотентності клієнта (заголовок Idempotency-Key, §2.5.2): Redis, 24 год.
+ * @typedef {object} IIdempotencyStore
+ * @property {(key: string, bodyHash: string) => Promise<{ state: 'new' | 'in-progress' | 'mismatch' }
+ *   | { state: 'done', result: string[] }>} begin
+ *   new — ключ зайнято для цього запиту (стан pending); інакше — стан наявного ключа
+ * @property {(key: string, bodyHash: string, result: string[]) => Promise<void>} complete
+ * @property {(key: string) => Promise<void>} release запит завершився помилкою — ключ звільнено
+
+/**
  * @typedef {object} IFileStorage
- * @property {(tempPath: string) => Promise<string>} save Переносить тимчасовий файл, повертає storage_key (UUID).
+ * @property {(tempPath: string) => Promise<{ key: string, sha256: Buffer }>} save
+ *   Переносить тимчасовий файл; storage_key (UUID) і SHA-256 вмісту (версія джерела, SRS-NFR-REL-02).
  * @property {(key: string) => Promise<void>} remove
  * @property {(key: string) => string} resolve Абсолютний шлях файлу за ключем.
  */
@@ -84,6 +96,7 @@
 
 /**
  * Клієнт LLM; використовує лише Generation Worker (ADR-001). Повторні спроби виконує BullMQ.
+ * Помилку провайдера адаптер повертає як LlmError (core/errors) з kind.
  * @typedef {object} ILlmClient
  * @property {(request: LlmRequest) => Promise<LlmResponse>} generate
  */
@@ -237,6 +250,29 @@
  * @property {(eventId: string) => Promise<boolean>} controlEventHasDependencies
  *   зразки тестів, пробний тест або спроби (SRS-FUN-64)
  * @property {(eventId: string) => Promise<void>} deleteControlEvent
+ * @property {(m: { courseId: string, topicId: string, storageKey: string, originalName: string,
+ *   sizeBytes: number, pageCount: number, textTokens: number, contentSha256: Buffer,
+ *   uploadedBy: string }) => Promise<LectureMaterialRow>} insertLectureMaterial
+ * @property {(courseId: string, page: PageRequest) => Promise<{ items: LectureMaterialRow[], total: number }>} listLectureMaterials
+ *   за спаданням часу завантаження
+ * @property {(courseId: string, id: string) => Promise<LectureMaterialRow | undefined>} findLectureMaterial
+ *   матеріал невидаленого курсу
+ * @property {(id: string) => Promise<boolean>} lectureMaterialHasJobs задачі генерації (SRS-FUN-64)
+ * @property {(id: string) => Promise<void>} deleteLectureMaterial
+ */
+
+/**
+ * @typedef {object} LectureMaterialRow
+ * @property {string} id
+ * @property {string} topic_id
+ * @property {Date | null} topic_archived_at
+ * @property {string} storage_key
+ * @property {string} original_name
+ * @property {number} size_bytes
+ * @property {number} page_count
+ * @property {number} text_tokens
+ * @property {Buffer} content_sha256
+ * @property {Date} created_at
  */
 
 /**
@@ -429,6 +465,17 @@
  *   тексти варіантів за position схваленого питання
  * @property {(questionId: string) => Promise<void>} retire status retired, version + 1
  * @property {(questionId: string) => Promise<number>} voidAnswers answers.voided := true
+ * @property {(courseId: string, ids: string[]) => Promise<{ id: string, status: QuestionStatus,
+ *   version: number }[]>} lockMany SELECT … FOR UPDATE питань курсу в порядку id
+ * @property {(ids: string[], userId: string) => Promise<void>} approve
+ *   draft → approved, approved_by, approved_at, version + 1
+ * @property {(questionId: string, reason: string) => Promise<void>} reject
+ *   draft → rejected, reject_reason, version + 1
+ * @property {(d: { courseId: string, topicId: string, jobId: string,
+ *   items: { type: QuestionType, stem: string, explanation: string | null,
+ *   options: { text: string, isCorrect: boolean }[] }[] }) => Promise<number>} insertDrafts
+ *   чернетки source lecture з position := i + 1; ON CONFLICT (generation_job_id, position)
+ *   DO NOTHING — повторна доставка задачі не створює дублікатів (§2.8.3, крок 10)
  */
 /**
  * @typedef {object} IAntiCheatEventRepository
@@ -443,7 +490,63 @@
  * @property {(e: { actorId: string, action: string, entity: string, entityId: string,
  *   meta?: Record<string, unknown> }) => Promise<void>} record
  */
-/** @typedef {object} IGenerationJobRepository */
+/** @typedef {'lecture_test' | 'mock_questions'} GenerationJobType */
+/** @typedef {'queued' | 'processing' | 'done' | 'failed' | 'dead'} GenerationJobStatus */
+
+/**
+ * @typedef {object} GenerationJobRow
+ * @property {string} id
+ * @property {string} course_id
+ * @property {GenerationJobType} type
+ * @property {GenerationJobStatus} status
+ * @property {number} generation_no
+ * @property {number | null} question_count
+ * @property {number | null} batch_no
+ * @property {number} attempts_made
+ * @property {string | null} error
+ * @property {number} drafts_count
+ * @property {string} requested_by
+ * @property {Buffer} idempotency_key
+ * @property {Date} created_at
+ * @property {Date | null} started_at
+ * @property {Date | null} finished_at
+ */
+
+/**
+ * Задача під блокуванням worker-процесу з даними джерела (§2.8.3, кроки 1–4).
+ * @typedef {GenerationJobRow & { lecture_material_id: string, topic_id: string,
+ *   storage_key: string, text_tokens: number }} GenerationWorkRow
+ */
+
+/**
+ * @typedef {object} IGenerationJobRepository
+ * @property {() => Promise<void>} lockBudget pg_advisory_xact_lock: постановки серіалізовано
+ * @property {(courseId: string, since: Date) => Promise<{ dailyCost: number, dailyActive: number,
+ *   courseCost: number, courseActive: number }>} budgetUsage
+ *   cost — Σ cost_usd задач з created_at ≥ since; active — задачі в станах queued і processing
+ * @property {(lectureMaterialId: string) => Promise<(GenerationJobRow & { live_questions: number })
+ *   | undefined>} latestForMaterial
+ *   задача з найбільшим generation_no; live_questions — її питання draft і approved
+ * @property {(j: { courseId: string, type: GenerationJobType, lectureMaterialId: string,
+ *   generationNo: number, questionCount: number, idempotencyKey: Buffer, requestedBy: string })
+ *   => Promise<GenerationJobRow | undefined>} insert undefined — idempotency_key уже зайнятий
+ * @property {(key: Buffer) => Promise<GenerationJobRow | undefined>} findByKey
+ * @property {(courseId: string, jobId: string) => Promise<GenerationJobRow | undefined>} find
+ * @property {(courseId: string, ids: string[]) => Promise<GenerationJobRow[]>} findMany
+ * @property {(courseId: string, f: { status?: GenerationJobStatus }, page: PageRequest)
+ *   => Promise<{ items: GenerationJobRow[], total: number }>} list за спаданням created_at
+ * @property {(jobId: string) => Promise<GenerationWorkRow | undefined>} lockForProcessing
+ *   SELECT … FOR UPDATE OF generation_jobs
+ * @property {(jobId: string, patch: { status?: GenerationJobStatus, attemptsMade?: number,
+ *   started?: boolean, error?: string | null, finished?: boolean, draftsCount?: number })
+ *   => Promise<void>} update started/finished — started_at := COALESCE(started_at, now()), finished_at := now()
+ * @property {(jobId: string, u: { model: string, tokensIn: number, tokensOut: number,
+ *   costUsd: number }) => Promise<void>} addUsage накопичувальний облік виклику (SRS-NFR-COST-01)
+ * @property {(lectureMaterialId: string, generationNo: number) => Promise<string[]>} previousStems
+ *   формулювання draft і approved задач матеріалу з меншим generation_no, найновіші першими
+ * @property {(before: Date, limit: number) => Promise<{ id: string, idempotency_key: Buffer }[]>} listStaleQueued
+ *   задачі queued, створені раніше before (узгодження PostgreSQL і Redis, ADR-001)
+ */
 
 /**
  * Кімнати курсів Socket.io (SRS-FUN-66, SRS-FUN-67): виклик — після COMMIT.
@@ -457,6 +560,7 @@
  * @typedef {object} Adapters
  * @property {ITransactionManager} transactionManager
  * @property {IJobQueue} jobQueue
+ * @property {IIdempotencyStore} [idempotencyStore] Лише в Backend API.
  * @property {IMailSender} mailSender
  * @property {ILogger} logger
  * @property {IAccessTokenIssuer} [accessTokenIssuer] Лише в Backend API.

@@ -5,7 +5,7 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 const data = new Uint8Array(await readFile(workerData.path));
 // pdfjs-dist 6.x не виконує eval (шлях CVE-2024-4367 вилучено разом з опцією isEvalSupported).
-const loadingTask = getDocument({ data, useSystemFonts: false });
+const loadingTask = getDocument({ data, useSystemFonts: false, verbosity: 0 }); // без попереджень у журналі
 const doc = await loadingTask.promise;
 const pages = [];
 for (let i = 1; i <= doc.numPages; i += 1) {

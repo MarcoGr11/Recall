@@ -56,7 +56,7 @@ describe('BullMqJobQueue', () => {
     expect(jobs).toHaveLength(1);
     expect(jobs[0].opts).toMatchObject({
       attempts: 3,
-      backoff: { type: 'exponential', delay: 5000 },
+      backoff: { type: 'generation', delay: 5000 },
     });
   });
 

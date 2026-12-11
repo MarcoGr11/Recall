@@ -27,8 +27,13 @@ describe('createCore', () => {
 
   it('business operations are explicit stubs until implemented', async () => {
     const { generation } = createTestCore();
-    await expect(generation.budgetGuard.assertWithinBudget('c', 1)).rejects.toMatchObject({
-      type: 'not-implemented',
-    });
+    await expect(
+      generation.generationJobService.create(
+        'u',
+        'c',
+        { type: 'mock_questions' },
+        { idempotencyKey: 'k' },
+      ),
+    ).rejects.toMatchObject({ type: 'not-implemented' });
   });
 });

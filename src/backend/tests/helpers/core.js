@@ -8,6 +8,7 @@ export function fakeAdapters(/** @type {Record<string, unknown>} */ overrides = 
   return /** @type {any} */ ({
     transactionManager: { run: async (/** @type {() => any} */ fn) => fn(), ping: async () => {} },
     jobQueue: { enqueue: async () => {}, ping: async () => {} },
+    logger: { warn() {}, error() {} },
     mailSender: {
       sent: /** @type {any[]} */ ([]),
       async send(/** @type {any} */ m) {
@@ -15,11 +16,16 @@ export function fakeAdapters(/** @type {Record<string, unknown>} */ overrides = 
       },
     },
     fileStorage: {
-      save: async () => {},
+      save: async () => ({ key: 'k', sha256: Buffer.alloc(32) }),
       remove: async () => {},
       resolve: (/** @type {string} */ k) => k,
     },
-    pdfTextExtractor: { extract: async () => ({ pages: [], text: '' }) },
+    pdfTextExtractor: { extract: async () => ({ pageCount: 0, text: '' }) },
+    idempotencyStore: {
+      begin: async () => ({ state: 'new' }),
+      complete: async () => {},
+      release: async () => {},
+    },
     llmClient: new StubLlmClient(),
     userRepository: repo,
     refreshTokenRepository: repo,
