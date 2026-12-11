@@ -31,7 +31,10 @@ export default [
       ]),
     },
     handler: (core) => async (req, res) => {
-      const attempt = await core.testing.testDeliveryService.start(userId(req), req.body);
+      const attempt =
+        req.body.mode === 'mock_test'
+          ? await core.testing.mockTestService.start(userId(req), req.body)
+          : await core.testing.testDeliveryService.start(userId(req), req.body);
       res.status(201).location(`/api/v1/attempts/${attempt.id}`).json(attempt);
     },
   },

@@ -24,16 +24,4 @@ describe('createCore', () => {
     const noDb = createTestCore({ transactionManager: { run: fail, ping: fail } });
     expect(await noDb.platform.healthService.check()).toEqual({ db: 'down', queue: 'up' });
   });
-
-  it('business operations are explicit stubs until implemented', async () => {
-    const { generation } = createTestCore();
-    await expect(
-      generation.generationJobService.create(
-        'u',
-        'c',
-        { type: 'mock_questions' },
-        { idempotencyKey: 'k' },
-      ),
-    ).rejects.toMatchObject({ type: 'not-implemented' });
-  });
 });

@@ -33,6 +33,7 @@ export const PROBLEM_TYPES = /** @type {const} */ ([
   'option-not-in-question',
   'invite-code-invalid',
   'insufficient-question-pool',
+  'mock-test-closed',
   'idempotency-key-mismatch',
   'plan-empty',
   'password-too-common',

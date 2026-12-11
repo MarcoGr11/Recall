@@ -27,7 +27,7 @@ export class PgAntiCheatEventRepository extends PgRepository {
         })),
       )
       .onConflict((oc) => oc.columns(['attempt_id', 'client_event_id']).doNothing())
-      .returning('id')
+      .returning(['type', 'occurred_at', 'duration_ms'])
       .execute();
     await sql`
       UPDATE attempts SET
@@ -37,7 +37,7 @@ export class PgAntiCheatEventRepository extends PgRepository {
                                      WHERE attempt_id = ${attemptId}))
       WHERE id = ${attemptId}
     `.execute(db);
-    return inserted.length;
+    return /** @type {any} */ (inserted);
   }
 
   /**
@@ -54,5 +54,19 @@ export class PgAntiCheatEventRepository extends PgRepository {
       })
       .where('id', '=', attemptId)
       .execute();
+  }
+
+  /**
+   * Строк зберігання (SRS-FUN-49): події спроб mock_test курсів, у яких остання дата
+   * контрольного заходу + 90 днів < today; агрегати спроб зберігаються.
+   * @type {IAntiCheatEventRepository['purgeExpired']}
+   */
+  async purgeExpired(today) {
+    const r = await sql`
+      DELETE FROM attempt_events e USING attempts a
+      WHERE e.attempt_id = a.id AND a.mode = 'mock_test'
+        AND (SELECT max(event_date) FROM control_events WHERE course_id = a.course_id)
+            + 90 < ${today}::date`.execute(this.tx.executor());
+    return Number(r.numAffectedRows ?? 0);
   }
 }

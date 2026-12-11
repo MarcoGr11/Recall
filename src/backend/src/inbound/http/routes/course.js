@@ -355,6 +355,10 @@ export default [
     path: '/courses/:courseId/source-tests',
     operationId: 'listSourceTests',
     access: requireCourseRole('owner', 'co_instructor'),
+    schema: { query: pageQuery },
+    handler: (core) => async (req, res) => {
+      res.json(await courses(core).listSourceTests(courseId(req), page(req)));
+    },
   },
   {
     method: 'post',
@@ -362,5 +366,54 @@ export default [
     operationId: 'uploadSourceTest',
     access: requireCourseRole('owner', 'co_instructor'),
     upload: 'pdf',
+    // SourceTestUpload: поля multipart — рядки; structure — частина application/json.
+    schema: {
+      body: z
+        .object({
+          timeLimitMinutes: z.coerce.number().int().min(1).max(240),
+          structure: z.preprocess(
+            (v) => {
+              try {
+                return typeof v === 'string' ? JSON.parse(v) : v;
+              } catch {
+                return v;
+              }
+            },
+            z
+              .array(
+                z
+                  .object({
+                    topicId: z.uuid(),
+                    questionType: z.enum(['single', 'multi']),
+                    questionCount: z.int().min(1).max(100),
+                  })
+                  .strict(),
+              )
+              .min(1)
+              .max(200),
+          ),
+        })
+        .strict(),
+    },
+    handler: (core) => async (req, res) => {
+      const file = req.file;
+      if (!file)
+        throw new DomainError('validation-error', {
+          errors: [{ pointer: '/file', detail: 'Потрібна частина file з PDF' }],
+        });
+      res.status(201).json(
+        await courses(core).uploadSourceTest(
+          userId(req),
+          courseId(req),
+          param(req, 'controlEventId'),
+          {
+            path: file.path,
+            originalName: Buffer.from(file.originalname, 'latin1').toString('utf8').slice(0, 255),
+            size: file.size,
+          },
+          req.body,
+        ),
+      );
+    },
   },
 ];

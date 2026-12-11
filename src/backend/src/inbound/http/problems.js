@@ -32,6 +32,7 @@ export const PROBLEMS = {
   'option-not-in-question': [422, 'Варіант не належить питанню'],
   'invite-code-invalid': [422, 'Недійсний код запрошення'],
   'insufficient-question-pool': [422, 'Недостатньо питань'],
+  'mock-test-closed': [422, 'Пробний тест закрито'],
   'idempotency-key-mismatch': [422, 'Ключ ідемпотентності використано з іншим тілом'],
   'plan-empty': [422, 'План порожній'],
   'password-too-common': [422, 'Пароль занадто поширений'],

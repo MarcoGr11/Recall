@@ -1,16 +1,21 @@
-// GenerationJobService (табл. 2.11): постановка задачі генерації за лекцією (SRS-FUN-22) з
+// GenerationJobService (табл. 2.11): постановка задачі генерації за лекцією (SRS-FUN-22) і
+// задач-партій за зразком тесту (SRS-FUN-31, SRS-FUN-32) з
 // ключем клієнта Idempotency-Key і серверним idempotency_key (SRS-NFR-REL-02); стан і перелік
 // задач (SRS-FUN-52, SRS-FUN-73); обробка задачі worker-процесом за алгоритмом §2.8.3
 // (SRS-FUN-24…27, SRS-NFR-ASYNC-03, SRS-NFR-COST-01, SRS-NFR-COST-02); узгодження PostgreSQL і
 // Redis (ADR-001, Consequences).
 import { createHash } from 'node:crypto';
-import { DomainError, LlmError, NotImplementedError } from '../../errors/index.js';
+import { jaccard, VARIANT_THRESHOLD } from '../../domain/jaccard.js';
+import { DomainError, LlmError } from '../../errors/index.js';
 import {
+  BATCH_SIZE,
   buildLectureTestRequest,
+  buildMockQuestionsRequest,
   callCost,
   estimateTokens,
   MAX_REQUEST_TOKENS,
   parseLectureTest,
+  parseMockQuestions,
   pickStems,
   PREVIOUS_STEMS_TOKENS,
   SYS_TOKENS,
@@ -74,11 +79,11 @@ export class GenerationJobService {
    * в чергу; ключ клієнта — до постановки, тому повтор після 503 не створює другої задачі.
    * @param {string} userId @param {string} courseId
    * @param {{ type: 'lecture_test' | 'mock_questions', lectureMaterialId?: string,
-   *   questionCount?: number, regenerate?: boolean }} input
+   *   sourceTestId?: string, questionCount?: number, regenerate?: boolean }} input
    * @param {{ idempotencyKey: string, requestId?: string }} meta
+   * @returns {Promise<ReturnType<typeof toGenerationJob>[]>} усі задачі запиту: одна або партії
    */
   async create(userId, courseId, input, { idempotencyKey, requestId }) {
-    if (input.type !== 'lecture_test') throw new NotImplementedError('mock_questions generation');
     const store = /** @type {import('../../ports/index.js').IIdempotencyStore} */ (
       this.deps.idempotencyStore
     );
@@ -92,18 +97,27 @@ export class GenerationJobService {
         toGenerationJob,
       );
 
-    let job;
+    /** @type {GenerationJobRow[]} */
+    let jobs;
     try {
-      job = await this.deps.transactionManager.run(() =>
-        this.#insertLectureJob(userId, courseId, /** @type {any} */ (input)),
+      jobs = await this.deps.transactionManager.run(() =>
+        input.type === 'lecture_test'
+          ? this.#insertLectureJob(userId, courseId, /** @type {any} */ (input)).then((j) => [j])
+          : this.#insertMockJobs(userId, courseId, /** @type {any} */ (input)),
       );
-      await redis(() => store.complete(key, hash, [job.id]));
+      await redis(() =>
+        store.complete(
+          key,
+          hash,
+          jobs.map((j) => j.id),
+        ),
+      );
     } catch (err) {
       await store.release(key).catch(() => {});
       throw err;
     }
-    if (job.status === 'queued') await this.#enqueue(job, requestId);
-    return [toGenerationJob(job)];
+    for (const job of jobs) if (job.status === 'queued') await this.#enqueue(job, requestId);
+    return jobs.map(toGenerationJob);
   }
 
   /** @param {string} courseId @param {string} jobId (SRS-FUN-52) */
@@ -159,7 +173,7 @@ export class GenerationJobService {
   }
 
   /**
-   * Алгоритм §2.8.3 для задачі lecture_test.
+   * Алгоритм §2.8.3 для задач lecture_test і mock_questions.
    * @param {{ generationJobId: string, attemptsMade: number }} job
    * @returns {Promise<ProcessResult>}
    */
@@ -227,6 +241,58 @@ export class GenerationJobService {
     return job ?? /** @type {GenerationJobRow} */ (await repo.findByKey(idempotencyKey));
   }
 
+  /**
+   * ⌈N / 5⌉ задач-партій за зразком (§2.8.3, постановка): правило generation_no — на рівні
+   * зразка (рішення 11.12.2026); наявні задачі покоління повертаються, BudgetGuard резервує
+   * лише нові партії і разом: бракує бюджету на всі — жодної задачі (429).
+   * @param {string} userId @param {string} courseId
+   * @param {{ sourceTestId: string, regenerate: boolean }} input
+   * @returns {Promise<GenerationJobRow[]>}
+   */
+  async #insertMockJobs(userId, courseId, { sourceTestId, regenerate }) {
+    const repo = this.deps.generationJobRepository;
+    await repo.lockBudget();
+    const st = await this.deps.courseRepository.findSourceTest(courseId, sourceTestId);
+    if (!st) throw new DomainError('not-found');
+    const latest = await repo.latestForSourceTest(st.id);
+    const generationNo = !latest
+      ? 1
+      : regenerate || (latest.all_final && latest.live_questions === 0)
+        ? latest.generation_no + 1
+        : latest.generation_no;
+    const total = st.structure.reduce((n, x) => n + x.question_count, 0);
+    const keys = Array.from({ length: Math.ceil(total / BATCH_SIZE) }, (_, i) =>
+      sha256(
+        JSON.stringify([
+          'mock_questions',
+          st.id,
+          st.content_sha256.toString('hex'),
+          generationNo,
+          i + 1,
+        ]),
+      ),
+    );
+    const existing = await Promise.all(keys.map((k) => repo.findByKey(k)));
+    const missing = existing.filter((j) => !j).length;
+    if (missing) await this.deps.budgetGuard.assertWithinBudget(courseId, missing);
+    const jobs = [];
+    for (const [i, idempotencyKey] of keys.entries())
+      jobs.push(
+        existing[i] ??
+          (await repo.insert({
+            courseId,
+            type: 'mock_questions',
+            sourceTestId: st.id,
+            generationNo,
+            batchNo: i + 1,
+            idempotencyKey,
+            requestedBy: userId,
+          })) ??
+          /** @type {GenerationJobRow} */ (await repo.findByKey(idempotencyKey)),
+      );
+    return jobs;
+  }
+
   /** @param {GenerationJobRow} job @param {string} [requestId] */
   #enqueue(job, requestId) {
     return redis(() =>
@@ -242,11 +308,27 @@ export class GenerationJobService {
   async #run(g) {
     const repo = this.deps.generationJobRepository;
     const { maxTokens } = this.deps.generation;
-    if (g.type !== 'lecture_test') return this.#dead(g, 'unsupported-type'); // зразки — зріз 8
+    const mock = g.type === 'mock_questions';
+    const st = mock
+      ? await this.deps.courseRepository.findSourceTest(
+          g.course_id,
+          /** @type {string} */ (g.source_test_id),
+        )
+      : undefined;
+    if (mock && !st) return this.#dead(g, 'source-empty');
+    const structure = (st?.structure ?? []).map((x) => ({
+      topicId: x.topic_id,
+      title: x.title,
+      type: x.question_type,
+      questionCount: x.question_count,
+    }));
+    const total = (st?.structure ?? []).reduce((n, x) => n + x.question_count, 0);
 
     // Крок 3: фактичні витрати доби і курсу + оцінка виклику.
     const previous =
-      g.generation_no > 1 ? await repo.previousStems(g.lecture_material_id, g.generation_no) : [];
+      g.generation_no > 1 && !mock
+        ? await repo.previousStems(/** @type {string} */ (g.lecture_material_id), g.generation_no)
+        : [];
     const stems = pickStems(
       previous,
       Math.min(PREVIOUS_STEMS_TOKENS, MAX_REQUEST_TOKENS - SYS_TOKENS - g.text_tokens),
@@ -272,12 +354,20 @@ export class GenerationJobService {
     let resp;
     try {
       resp = await llm.generate(
-        buildLectureTestRequest({
-          text,
-          questionCount: /** @type {number} */ (g.question_count),
-          previousStems: stems,
-          maxTokens,
-        }),
+        mock
+          ? buildMockQuestionsRequest({
+              text,
+              batchNo: /** @type {number} */ (g.batch_no),
+              total,
+              structure,
+              maxTokens,
+            })
+          : buildLectureTestRequest({
+              text,
+              questionCount: /** @type {number} */ (g.question_count),
+              previousStems: stems,
+              maxTokens,
+            }),
       );
     } catch (err) {
       const e = err instanceof LlmError ? err : new LlmError('unavailable', { cause: err });
@@ -305,8 +395,26 @@ export class GenerationJobService {
     // Крок 9: обрізана або порожня відповідь, JSON-схема.
     if (resp.stopReason === 'max_tokens' || !resp.content.trim())
       return this.#retry(g, 'empty-or-truncated');
-    const items = parseLectureTest(resp.content, /** @type {number} */ (g.question_count));
-    if (!items) return this.#retry(g, 'invalid-json');
+    let items;
+    if (mock) {
+      const size = Math.min(BATCH_SIZE, total - BATCH_SIZE * (Number(g.batch_no) - 1));
+      const parsed = parseMockQuestions(resp.content, structure, Math.max(1, size));
+      if (!parsed) return this.#retry(g, 'invalid-json');
+      // Крок 10: JaccardFilter — формулювання зразка не зберігаються і не логуються (SRS-FUN-11).
+      items = parsed.variants.filter((v) => {
+        const j = Math.max(...parsed.sourceQuestions.map((sq) => jaccard(v.stem, sq)));
+        if (j <= VARIANT_THRESHOLD) return true;
+        this.deps.logger.warn(
+          { generationJobId: g.id, sourceIndex: v.sourceIndex, jaccard: Number(j.toFixed(3)) },
+          'mock variant rejected as too similar to the source test',
+        );
+        return false;
+      });
+      if (!items.length) return this.#retry(g, 'all-variants-similar');
+    } else {
+      items = parseLectureTest(resp.content, /** @type {number} */ (g.question_count));
+      if (!items) return this.#retry(g, 'invalid-json');
+    }
 
     // Крок 10: чернетки і стан done в одній транзакції.
     await this.deps.transactionManager.run(async () => {
@@ -314,6 +422,7 @@ export class GenerationJobService {
         courseId: g.course_id,
         topicId: g.topic_id,
         jobId: g.id,
+        ...(mock && { sourceTestId: /** @type {string} */ (g.source_test_id) }),
         items,
       });
       await repo.update(g.id, {

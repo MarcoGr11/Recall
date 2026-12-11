@@ -88,6 +88,23 @@ export class PgGenerationJobRepository extends PgRepository {
     return row && /** @type {any} */ ({ ...row, live_questions: Number(row.live_questions) });
   }
 
+  /** @type {IGenerationJobRepository['latestForSourceTest']} */
+  async latestForSourceTest(sourceTestId) {
+    const { rows } = await sql`
+      SELECT j.generation_no,
+             bool_and(j.status IN ('done', 'dead')) AS all_final,
+             (SELECT count(*)::int FROM questions q
+              JOIN generation_jobs g ON g.id = q.generation_job_id
+              WHERE g.source_test_id = ${sourceTestId} AND g.generation_no = j.generation_no
+                AND q.status IN ('draft', 'approved')) AS live_questions
+      FROM generation_jobs j
+      WHERE j.source_test_id = ${sourceTestId}
+      GROUP BY j.generation_no
+      ORDER BY j.generation_no DESC
+      LIMIT 1`.execute(this.tx.executor());
+    return /** @type {any} */ (rows[0]);
+  }
+
   /** @type {IGenerationJobRepository['insert']} */
   async insert(j) {
     const row = await this.tx
@@ -96,9 +113,11 @@ export class PgGenerationJobRepository extends PgRepository {
       .values({
         course_id: j.courseId,
         type: j.type,
-        lecture_material_id: j.lectureMaterialId,
+        lecture_material_id: j.lectureMaterialId ?? null,
+        source_test_id: j.sourceTestId ?? null,
         generation_no: j.generationNo,
-        question_count: j.questionCount,
+        question_count: j.questionCount ?? null,
+        batch_no: j.batchNo ?? null,
         idempotency_key: j.idempotencyKey,
         requested_by: j.requestedBy,
       })
@@ -155,9 +174,16 @@ export class PgGenerationJobRepository extends PgRepository {
   lockForProcessing(jobId) {
     return /** @type {any} */ (
       this.#jobs()
-        .innerJoin('lecture_materials as m', 'm.id', 'j.lecture_material_id')
+        .leftJoin('lecture_materials as m', 'm.id', 'j.lecture_material_id')
+        .leftJoin('source_tests as s', 's.id', 'j.source_test_id')
         .select(FIELDS)
-        .select(['j.lecture_material_id', 'm.topic_id', 'm.storage_key', 'm.text_tokens'])
+        .select([
+          'j.lecture_material_id',
+          'j.source_test_id',
+          'm.topic_id',
+          sql`coalesce(m.storage_key, s.storage_key)`.as('storage_key'),
+          sql`coalesce(m.text_tokens, s.text_tokens)`.as('text_tokens'),
+        ])
         .where('j.id', '=', jobId)
         .forUpdate('j')
         .executeTakeFirst()

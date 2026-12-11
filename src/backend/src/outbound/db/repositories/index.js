@@ -10,6 +10,7 @@ import { PgQuestionReadRepository } from './questionsRead.js';
 import { PgQuestionWriteRepository } from './questionsWrite.js';
 import { PgAntiCheatEventRepository } from './antiCheatEvents.js';
 import { PgGenerationJobRepository } from './generationJobs.js';
+import { PgMockTestRepository } from './mockTests.js';
 
 export {
   PgAntiCheatEventRepository,
@@ -18,6 +19,7 @@ export {
   PgCourseRepository,
   PgEmailTokenRepository,
   PgGenerationJobRepository,
+  PgMockTestRepository,
   PgQuestionReadRepository,
   PgQuestionWriteRepository,
   PgRefreshTokenRepository,
@@ -39,5 +41,6 @@ export function createRepositories(tx) {
     antiCheatEventRepository: new PgAntiCheatEventRepository(tx),
     auditLogRepository: new PgAuditLogRepository(tx),
     generationJobRepository: new PgGenerationJobRepository(tx),
+    mockTestRepository: new PgMockTestRepository(tx),
   };
 }

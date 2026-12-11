@@ -1,7 +1,7 @@
 // TestDeliveryService (табл. 2.2): старт спроби з рандомізованим порядком питань і варіантів
 // (SRS-FUN-13), серверний ліміт часу (SRS-FUN-15), план на день (SRS-FUN-20, SRS-FUN-21),
 // практика за темою (SRS-FUN-59).
-import { DomainError, NotImplementedError } from '../../errors/index.js';
+import { DomainError } from '../../errors/index.js';
 import { kyivToday } from '../courses/index.js';
 import { deadlineFor, shuffle } from './rules.js';
 
@@ -24,14 +24,12 @@ export class TestDeliveryService {
   }
 
   /**
-   * POST /attempts. mock_test — зріз 8 (501).
+   * POST /attempts для daily_plan і practice; mock_test — MockTestService.start.
    * @param {string} userId
-   * @param {{ mode: 'practice', courseId: string, topicId: string }
-   *   | { mode: 'daily_plan' } | { mode: 'mock_test', courseId: string, controlEventId: string }} input
+   * @param {{ mode: 'practice', courseId: string, topicId: string } | { mode: 'daily_plan' }} input
    */
   async start(userId, input) {
     if (input.mode === 'daily_plan') return this.#startPlan(userId);
-    if (input.mode !== 'practice') throw new NotImplementedError(`startAttempt (${input.mode})`);
     const { courseId, topicId } = input;
     const { courseRepository, questionReadRepository } = this.deps;
     if ((await courseRepository.access(courseId, userId))?.role !== 'student')
@@ -44,7 +42,7 @@ export class TestDeliveryService {
       });
 
     const now = new Date();
-    await this.#releaseInProgress(userId, 'practice', now);
+    await this.releaseInProgress(userId, 'practice', now);
     const pool = await questionReadRepository.listForPractice({
       userId,
       courseId,
@@ -54,7 +52,7 @@ export class TestDeliveryService {
     });
     if (!pool.length) throw new DomainError('insufficient-question-pool');
 
-    return this.#create(
+    return this.create(
       userId,
       'practice',
       courseId,
@@ -74,12 +72,12 @@ export class TestDeliveryService {
    */
   async #startPlan(userId) {
     const now = new Date();
-    await this.#releaseInProgress(userId, 'daily_plan', now);
+    await this.releaseInProgress(userId, 'daily_plan', now);
     const plan = await this.deps.dailyPlanPrioritizer.build(userId, now);
     if (plan.state !== 'ready')
       throw new DomainError('plan-empty', { extensions: { reason: plan.reason ?? 'all-done' } });
     const ids = plan.topics.flatMap((t) => t.questionIds);
-    return this.#create(
+    return this.create(
       userId,
       'daily_plan',
       null,
@@ -92,26 +90,29 @@ export class TestDeliveryService {
   }
 
   /**
-   * Перемішує питання і варіанти (SRS-FUN-13) і створює спробу з дедлайном (SRS-FUN-15).
-   * @param {string} userId @param {'practice' | 'daily_plan'} mode @param {string | null} courseId
-   * @param {Date} now @param {{ id: string, positions: number[] }[]} pool
+   * Перемішує питання і варіанти (SRS-FUN-13) і створює спробу з дедлайном (SRS-FUN-15);
+   * mock_test — з заходом і лімітом часу зразка (SRS-FUN-35).
+   * @param {string} userId @param {import('../../ports/index.js').AttemptMode} mode
+   * @param {string | null} courseId @param {Date} now
+   * @param {{ id: string, positions: number[] }[]} pool
+   * @param {{ controlEventId: string, deadlineAt: Date }} [mock]
    */
-  async #create(userId, mode, courseId, now, pool) {
+  async create(userId, mode, courseId, now, pool, mock) {
     const questions = shuffle(pool);
     const id = await this.deps.transactionManager.run(() =>
       this.deps.attemptRepository.insert({
         userId,
         mode,
         courseId,
-        controlEventId: null,
+        controlEventId: mock?.controlEventId ?? null,
         startedAt: now,
-        deadlineAt: deadlineFor(now, questions.length),
+        deadlineAt: mock?.deadlineAt ?? deadlineFor(now, questions.length),
         questions: questions.map((q) => ({ questionId: q.id, optionOrder: shuffle(q.positions) })),
       }),
     );
     // Одночасний запит уже створив спробу цього режиму (attempts_one_in_progress_uq).
     if (!id) {
-      await this.#releaseInProgress(userId, mode, now);
+      await this.releaseInProgress(userId, mode, now);
       throw new DomainError('attempt-in-progress');
     }
     this.deps.progressPublisher.emit('attempt.started', { attemptId: id }); // після COMMIT
@@ -121,9 +122,9 @@ export class TestDeliveryService {
   /**
    * Чинна незавершена спроба режиму → 409 attempt-in-progress з attemptId (AF-01A);
    * прострочена — спершу завершується за §2.8.1 з причиною timer.
-   * @param {string} userId @param {'practice' | 'daily_plan'} mode @param {Date} now
+   * @param {string} userId @param {import('../../ports/index.js').AttemptMode} mode @param {Date} now
    */
-  async #releaseInProgress(userId, mode, now) {
+  async releaseInProgress(userId, mode, now) {
     const open = await this.deps.attemptRepository.findInProgress(userId, mode);
     if (!open) return;
     if (open.deadline_at > now)

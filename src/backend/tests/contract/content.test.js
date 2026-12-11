@@ -2,7 +2,7 @@
 // tests/helpers/slice.js) і особливості HTTP-шару зрізу: схеми QuestionCreate і QuestionUpdate
 // з правилом правильних варіантів (§2.7.1), ролі x-roles, параметри query. Бізнес-логіку на
 // реальній БД перевіряє tests/integration/content.test.js. Лекційні матеріали — зріз 6
-// (tests/contract/generation.test.js), зразки тестів — наступні зрізи (501).
+// (tests/contract/generation.test.js), зразки тестів — зріз 8 (tests/contract/mockTests.test.js).
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { COURSE_ID, createTestApp, signToken, USER_ID } from '../helpers/app.js';
@@ -180,7 +180,7 @@ const SLICE = {
 
 const { send, describeOperations } = contractSlice(SLICE);
 
-it('slice covers Content operations except lecture materials (slice 6) and source tests', () => {
+it('slice covers Content operations except lecture materials (slice 6) and source tests (slice 8)', () => {
   const content = operations()
     .filter((o) => o.op.tags?.includes('Content'))
     .map((o) => o.operationId);

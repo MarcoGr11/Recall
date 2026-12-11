@@ -566,4 +566,85 @@ export class PgCourseRepository extends PgRepository {
   async deleteLectureMaterial(id) {
     await this.tx.executor().deleteFrom('lecture_materials').where('id', '=', id).execute();
   }
+  /** Зразки невидаленого курсу зі структурою (назва теми — для промпту генерації). @param {string} courseId */
+  #sourceTests(courseId) {
+    return this.tx
+      .executor()
+      .selectFrom('source_tests as s')
+      .innerJoin('courses as c', 'c.id', 's.course_id')
+      .select([
+        's.id',
+        's.control_event_id',
+        's.storage_key',
+        's.page_count',
+        's.text_tokens',
+        's.content_sha256',
+        's.time_limit_minutes',
+        's.created_at',
+        sql`(SELECT json_agg(json_build_object('topic_id', st.topic_id, 'title', t.title,
+               'question_type', st.question_type, 'question_count', st.question_count)
+               ORDER BY t.position, st.question_type)
+             FROM source_test_structure st JOIN topics t ON t.id = st.topic_id
+             WHERE st.source_test_id = s.id)`.as('structure'),
+      ])
+      .where('s.course_id', '=', courseId)
+      .where('c.deleted_at', 'is', null);
+  }
+
+  /** @type {ICourseRepository['insertSourceTest']} */
+  async insertSourceTest(t) {
+    const db = this.tx.executor();
+    const { id } = await db
+      .insertInto('source_tests')
+      .values({
+        course_id: t.courseId,
+        control_event_id: t.controlEventId,
+        storage_key: t.storageKey,
+        original_name: t.originalName,
+        size_bytes: t.sizeBytes,
+        page_count: t.pageCount,
+        text_tokens: t.textTokens,
+        content_sha256: t.contentSha256,
+        time_limit_minutes: t.timeLimitMinutes,
+        uploaded_by: t.uploadedBy,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto('source_test_structure')
+      .values(
+        t.structure.map((x) => ({
+          source_test_id: id,
+          topic_id: x.topicId,
+          question_type: x.questionType,
+          question_count: x.questionCount,
+        })),
+      )
+      .execute();
+    return /** @type {any} */ (await this.findSourceTest(t.courseId, id));
+  }
+
+  /** @type {ICourseRepository['listSourceTests']} */
+  async listSourceTests(courseId, page) {
+    const [items, count] = await Promise.all([
+      this.#sourceTests(courseId)
+        .orderBy('s.created_at', 'desc')
+        .orderBy('s.id', 'desc')
+        .limit(page.limit)
+        .offset(offset(page))
+        .execute(),
+      this.#sourceTests(courseId)
+        .clearSelect()
+        .select((eb) => eb.fn.countAll().as('n'))
+        .executeTakeFirstOrThrow(),
+    ]);
+    return { items: /** @type {any} */ (items), total: Number(count.n) };
+  }
+
+  /** @type {ICourseRepository['findSourceTest']} */
+  findSourceTest(courseId, id) {
+    return /** @type {any} */ (
+      this.#sourceTests(courseId).where('s.id', '=', id).executeTakeFirst()
+    );
+  }
 }

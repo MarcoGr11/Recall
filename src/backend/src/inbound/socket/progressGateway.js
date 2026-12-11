@@ -133,7 +133,7 @@ export function forwardProgressEvents(io, { core, logger }) {
     }),
   );
 
-  publisher.on('attempt.events', ({ attemptId }) =>
+  publisher.on('attempt.events', ({ attemptId, events }) =>
     later(logger, async () => {
       const s = await state(attemptId);
       if (s)
@@ -142,6 +142,7 @@ export function forwardProgressEvents(io, { core, logger }) {
           studentId: s.user_id,
           exitCount: s.exit_count,
           awayMs: s.away_ms,
+          ...(events && { events }),
           timestamp: new Date().toISOString(),
         });
     }),
