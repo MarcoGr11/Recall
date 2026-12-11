@@ -105,6 +105,8 @@ function fakeRepo({ members = {}, deleted = false, codes = [] } = {}) {
     },
     softDelete: async () => void calls.push('softDelete'),
     revokeAllInviteCodes: async () => void calls.push('revokeAllInviteCodes'),
+    courseIdByInviteCode: async (/** @type {string} */ code) =>
+      codes.find((c) => c.code === code)?.course_id,
     findInviteCodeForUpdate: async (/** @type {string} */ code) =>
       codes.find((c) => c.code === code),
     markInviteCodeUsed: async (/** @type {string} */ id) => {
@@ -122,6 +124,7 @@ function services(repo, extra = {}) {
   const audit = /** @type {any[]} */ ([]);
   const deps = /** @type {any} */ ({
     courseRepository: repo,
+    userRepository: { lockActive: async (/** @type {string} */ id) => ({ id }) },
     expireAttempts: async (/** @type {any} */ f) => {
       order.push(`expire:${f.userId ?? '*'}`);
     },

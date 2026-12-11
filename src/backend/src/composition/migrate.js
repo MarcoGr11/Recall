@@ -26,7 +26,8 @@ export async function migrateToLatest(db) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const env = loadEnv('migrate');
   const logger = createLogger({ level: env.LOG_LEVEL, name: 'migrate' });
-  const db = createDb({ connectionString: env.DATABASE_URL, max: 1 });
+  // Без тайм-аутів запитів: міграція даних може тривати довше 5 с (транзакція відкочується лише за помилкою).
+  const db = createDb({ connectionString: env.DATABASE_URL, max: 1, timeouts: {} });
   const { error, results } = await migrateToLatest(db);
   for (const r of results)
     logger.info({ migration: r.migrationName, status: r.status }, 'migration');

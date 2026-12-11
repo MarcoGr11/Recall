@@ -126,6 +126,9 @@
  * @property {(id: string, passwordHash: string) => Promise<void>} setPasswordHash
  * @property {(id: string, termsVersion: string) => Promise<void>} acceptTerms
  * @property {(id: string) => Promise<boolean>} ownsCourses
+ * @property {(id: string, mode: 'share' | 'update') => Promise<{ id: string } | undefined>} lockActive
+ *   SELECT … FOR SHARE | FOR UPDATE невидаленого користувача: членство і власність курсу
+ *   не створюються паралельно з видаленням облікового запису (BR-10)
  *   користувач — owner щонайменше одного невидаленого курсу (SRS-FUN-48 → 409)
  * @property {(id: string) => Promise<string[]>} pseudonymize
  *   SRS-FUN-48: видаляє членство, ReviewState, підтвердження засвоєння, події антисписування
@@ -214,7 +217,8 @@
  * @property {(courseId: string, userId: string) => Promise<{ role: CourseRole | null } | undefined>} access
  *   undefined — курсу немає або його видалено; role null — користувач не є учасником
  * @property {(courseId: string) => Promise<{ id: string, title: string } | undefined>} lock
- *   SELECT … FOR UPDATE невидаленого курсу: зміни складу курсу виконуються послідовно
+ *   SELECT … FOR NO KEY UPDATE невидаленого курсу: зміни складу курсу виконуються послідовно;
+ *   не конфліктує з KEY SHARE зовнішніх ключів (вставка учасника, спроби) — без deadlock (BR-09)
  * @property {(c: { title: string, createdBy: string, topics: string[] }) => Promise<{ id: string, created_at: Date }>} insert
  * @property {(courseId: string, userId: string) => Promise<MyCourseRow | undefined>} findForUser
  * @property {(userId: string, page: PageRequest) => Promise<{ items: MyCourseRow[], total: number }>} listForUser
@@ -232,6 +236,8 @@
  * @property {(courseId: string, inviteCodeId: string) => Promise<boolean>} revokeInviteCode
  *   false — коду в цьому курсі немає
  * @property {(courseId: string) => Promise<void>} revokeAllInviteCodes
+ * @property {(code: string) => Promise<string | undefined>} courseIdByInviteCode курс коду без
+ *   блокування: приєднання спершу блокує курс (порядок «курс → код → користувач»)
  * @property {(code: string) => Promise<(InviteCodeRow & { course_title: string }) | undefined>} findInviteCodeForUpdate
  *   лише для невидаленого курсу
  * @property {(inviteCodeId: string, userId: string) => Promise<void>} markInviteCodeUsed
@@ -459,8 +465,9 @@
 
 /**
  * @typedef {object} IReviewStateRepository
- * @property {(userId: string, topicIds: string[]) => Promise<ReviewStateRow[]>} lock
- *   SELECT … FOR UPDATE (§2.8.1 крок 6.3)
+ * @property {(userId: string, topicIds: string[], forUpdate?: boolean) => Promise<ReviewStateRow[]>} lock
+ *   SELECT … FOR UPDATE (§2.8.1 крок 6.3); forUpdate = false — читання без блокування для
+ *   завершення з причиною removal, яке ReviewState не змінює
  * @property {(userId: string, topicId: string, s: Omit<ReviewStateRow, 'topicId'> & { lastQuality: number })
  *   => Promise<void>} upsert
  */
@@ -628,7 +635,8 @@
 /**
  * Задача під блокуванням worker-процесу з даними джерела (§2.8.3, кроки 1–4).
  * @typedef {GenerationJobRow & { lecture_material_id: string | null, source_test_id: string | null,
- *   topic_id: string | null, storage_key: string, text_tokens: number }} GenerationWorkRow
+ *   topic_id: string | null, storage_key: string, text_tokens: number,
+ *   course_deleted_at: Date | null, topic_archived_at: Date | null }} GenerationWorkRow
  */
 
 /**
@@ -654,6 +662,8 @@
  *   => Promise<{ items: GenerationJobRow[], total: number }>} list за спаданням created_at
  * @property {(jobId: string) => Promise<GenerationWorkRow | undefined>} lockForProcessing
  *   SELECT … FOR UPDATE OF generation_jobs
+ * @property {(courseId: string, reason: string) => Promise<number>} killQueuedForCourse
+ *   задачі курсу в стані queued → dead з причиною (видалення курсу, §2.8.3)
  * @property {(jobId: string, patch: { status?: GenerationJobStatus, attemptsMade?: number,
  *   started?: boolean, error?: string | null, finished?: boolean, draftsCount?: number })
  *   => Promise<void>} update started/finished — started_at := COALESCE(started_at, now()), finished_at := now()
