@@ -58,7 +58,7 @@ Production-стек `docker/docker-compose.prod.yml` додає `caddy` (Reverse
 - CI: dependency-cruiser перевіряє правило залежностей шарів і межі модулів
 - Reverse Proxy (Caddy): `request_body max_size 11MB`, стиснення відповідей `encode gzip`, журнал доступу без query-рядка; шлях `/health` назовні не публікується (healthcheck docker-compose звертається до backend у внутрішній мережі); статичні сторінки universal link віддаються з `Referrer-Policy: no-referrer` (додаються разом із мобільним клієнтом)
 - Backend API: `trust proxy` = 1 (довіра лише Reverse Proxy для `X-Forwarded-For`)
-- Перевірка доступності — cron хоста раз на 5 хв, лист оператору після двох невдалих перевірок ([SRS-NFR-OBS-03](../srs.md#srs-nfr-obs-03)); ручні дії оператора і SQL-сценарії — [[15-Регламент оператора]]
+- Перевірка доступності — скрипт `docker/uptime/check.sh` у cron хоста раз на 5 хв, лист оператору після двох невдалих перевірок ([SRS-NFR-OBS-03](../srs.md#srs-nfr-obs-03)); ручні дії оператора і SQL-сценарії — [[15-Регламент оператора]]
 - Демонстрація і юзабіліті-тестування — локальне розгортання на ноутбуці автора з Mailpit для листів (рішення автора 25.11.2026, GAP-52)
 
 ## Що свідомо НЕ додається (щоб не роздувати обсяг)
