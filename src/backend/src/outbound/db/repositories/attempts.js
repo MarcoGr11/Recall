@@ -359,4 +359,125 @@ export class PgAttemptRepository extends PgRepository {
     `.execute(this.tx.executor());
     return /** @type {any[]} */ (rows);
   }
+
+  /**
+   * Теплова карта (SRS-FUN-46, SRS-NFR-PERF-01): сторінка студентів курсу × усі теми курсу
+   * одним запитом — без запиту на студента. Засвоєння — з останніх 10 відповідей без voided,
+   * як у listStudentTopics; lastActivityAt — остання відповідь на питання курсу, зокрема voided.
+   * @type {IAttemptRepository['heatmap']}
+   */
+  async heatmap(courseId, { page, limit }) {
+    const { rows } = await sql`
+      WITH st AS (
+        SELECT u.id, u.display_name, u.email
+        FROM course_members m JOIN users u ON u.id = m.user_id
+        WHERE m.course_id = ${courseId} AND m.role = 'student'
+        ORDER BY u.display_name, u.id
+        LIMIT ${limit} OFFSET ${(page - 1) * limit}
+      ),
+      ans AS (
+        SELECT t.user_id, q.topic_id, a.is_correct, a.voided, a.answered_at,
+               row_number() OVER (PARTITION BY t.user_id, q.topic_id, a.voided
+                                  ORDER BY a.answered_at DESC, a.id) AS rn
+        FROM answers a
+        JOIN attempts t ON t.id = a.attempt_id
+        JOIN questions q ON q.id = a.question_id
+        WHERE q.course_id = ${courseId} AND t.user_id IN (SELECT id FROM st)
+      ),
+      cells AS (
+        SELECT user_id, topic_id,
+               (count(*) FILTER (WHERE NOT voided))::int AS answered,
+               coalesce(array_agg(is_correct ORDER BY rn) FILTER (WHERE NOT voided AND rn <= 10),
+                        '{}') AS recent
+        FROM ans GROUP BY user_id, topic_id
+      ),
+      last AS (SELECT user_id, max(answered_at) AS at FROM ans GROUP BY user_id)
+      SELECT n.total, r.*
+      FROM (SELECT count(*)::int AS total FROM course_members
+            WHERE course_id = ${courseId} AND role = 'student') n
+      LEFT JOIN LATERAL (
+        SELECT st.id AS user_id, st.display_name, st.email, last.at AS last_activity_at,
+               tp.id AS topic_id, coalesce(c.answered, 0) AS answered,
+               coalesce(c.recent, '{}') AS recent, (mc.user_id IS NOT NULL) AS confirmed
+        FROM st
+        LEFT JOIN last ON last.user_id = st.id
+        LEFT JOIN topics tp ON tp.course_id = ${courseId}
+        LEFT JOIN cells c ON c.user_id = st.id AND c.topic_id = tp.id
+        LEFT JOIN mastery_confirmations mc ON mc.user_id = st.id AND mc.topic_id = tp.id
+        ORDER BY st.display_name, st.id, tp.position
+      ) r ON true
+    `.execute(this.tx.executor());
+    const all = /** @type {any[]} */ (rows);
+    return { total: all[0]?.total ?? 0, rows: all.filter((r) => r.user_id) };
+  }
+
+  /**
+   * Знімок незавершених спроб з питаннями курсу (SRS-FUN-71): відповіді і правильні — лише
+   * на питання цього курсу, агрегат виходів — на всю спробу (SRS-FUN-39).
+   * @type {IAttemptRepository['listLive']}
+   */
+  async listLive(courseId, now) {
+    const { rows } = await sql`
+      SELECT t.id AS attempt_id, t.user_id, u.display_name, u.email, t.mode, t.started_at,
+             t.deadline_at, t.exit_count, t.away_ms,
+             count(a.id)::int AS answered,
+             (count(a.id) FILTER (WHERE a.is_correct))::int AS correct
+      FROM attempts t
+      JOIN users u ON u.id = t.user_id
+      LEFT JOIN answers a ON a.attempt_id = t.id
+        AND a.question_id IN (SELECT id FROM questions WHERE course_id = ${courseId})
+      WHERE t.status = 'in_progress' AND t.deadline_at > ${now}
+        AND EXISTS (SELECT 1 FROM attempt_questions aq JOIN questions q ON q.id = aq.question_id
+                    WHERE aq.attempt_id = t.id AND q.course_id = ${courseId})
+      GROUP BY t.id, u.id
+      ORDER BY t.started_at, t.id
+    `.execute(this.tx.executor());
+    return /** @type {any[]} */ (rows);
+  }
+
+  /** @type {IAttemptRepository['liveState']} */
+  async liveState(attemptId) {
+    const { rows } = await sql`
+      SELECT t.id AS attempt_id, t.user_id, t.mode, t.status, t.started_at, t.deadline_at,
+             t.exit_count, t.away_ms,
+             array(SELECT DISTINCT q.course_id FROM attempt_questions aq
+                   JOIN questions q ON q.id = aq.question_id
+                   WHERE aq.attempt_id = t.id) AS course_ids
+      FROM attempts t WHERE t.id = ${attemptId}
+    `.execute(this.tx.executor());
+    return /** @type {any} */ (rows[0]);
+  }
+
+  /** @type {IAttemptRepository['findConfirmation']} */
+  findConfirmation(userId, topicId) {
+    return this.tx
+      .executor()
+      .selectFrom('mastery_confirmations')
+      .select(['user_id', 'topic_id', 'confirmed_by', 'confirmed_at'])
+      .where('user_id', '=', userId)
+      .where('topic_id', '=', topicId)
+      .executeTakeFirst();
+  }
+
+  /** @type {IAttemptRepository['insertConfirmation']} */
+  insertConfirmation({ userId, topicId, confirmedBy }) {
+    return this.tx
+      .executor()
+      .insertInto('mastery_confirmations')
+      .values({ user_id: userId, topic_id: topicId, confirmed_by: confirmedBy })
+      .onConflict((oc) => oc.columns(['user_id', 'topic_id']).doNothing())
+      .returning(['user_id', 'topic_id', 'confirmed_by', 'confirmed_at'])
+      .executeTakeFirst();
+  }
+
+  /** @type {IAttemptRepository['deleteConfirmation']} */
+  async deleteConfirmation(userId, topicId) {
+    const r = await this.tx
+      .executor()
+      .deleteFrom('mastery_confirmations')
+      .where('user_id', '=', userId)
+      .where('topic_id', '=', topicId)
+      .executeTakeFirst();
+    return Number(r.numDeletedRows) > 0;
+  }
 }

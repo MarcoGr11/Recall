@@ -2,7 +2,7 @@
 import { EventEmitter } from 'node:events';
 import { mastery } from '../../domain/mastery.js';
 import { DomainError } from '../../errors/index.js';
-import { isCourseCompleted, kyivToday } from '../courses/index.js';
+import { isCourseCompleted, kyivToday, toTopic } from '../courses/index.js';
 
 /**
  * Шина доменних подій у межах процесу (Observer, §2.1.2): emit — лише після COMMIT,
@@ -16,6 +16,8 @@ export class MasteryService {
    * @param {object} deps
    * @param {import('../../ports/index.js').IAttemptRepository} deps.attemptRepository
    * @param {import('../../ports/index.js').ICourseRepository} deps.courseRepository
+   * @param {import('../../ports/index.js').ITransactionManager} deps.transactionManager
+   * @param {import('../courses/contentAuditLog.js').ContentAuditLog} deps.contentAuditLog
    */
   constructor(deps) {
     this.deps = deps;
@@ -43,7 +45,167 @@ export class MasteryService {
       })),
     };
   }
+
+  /**
+   * Теплова карта (SRS-FUN-46, SRS-FUN-58, SRS-FUN-76): студенти курсу × усі теми, зокрема
+   * архівні (archivedAt); пошта — бо операцію викликають лише owner і co_instructor.
+   * Кількість запитів не залежить від кількості студентів.
+   * @param {string} userId @param {string} courseId
+   * @param {import('../../ports/index.js').PageRequest} page
+   */
+  async heatmap(userId, courseId, page) {
+    const [completed, topics, { total, rows }] = await Promise.all([
+      this.#completed(userId, courseId),
+      this.deps.courseRepository.listTopics(courseId, true),
+      this.deps.attemptRepository.heatmap(courseId, page),
+    ]);
+    /** @type {Map<string, any>} */
+    const byStudent = new Map();
+    for (const r of rows) {
+      let row = byStudent.get(r.user_id);
+      if (!row)
+        byStudent.set(
+          r.user_id,
+          (row = {
+            userId: r.user_id,
+            displayName: r.display_name,
+            email: r.email,
+            lastActivityAt: r.last_activity_at?.toISOString() ?? null,
+            cells: [],
+          }),
+        );
+      if (r.topic_id)
+        row.cells.push({
+          topicId: r.topic_id,
+          mastery: mastery(r.recent),
+          answered: r.answered,
+          confirmed: r.confirmed,
+        });
+    }
+    return {
+      completed,
+      topics: topics.map(toTopic),
+      items: [...byStudent.values()],
+      page: page.page,
+      limit: page.limit,
+      total,
+    };
+  }
+
+  /**
+   * Експорт CSV (SRS-FUN-74): UTF-8 з BOM, кома, рядок на студента, засвоєння кожної
+   * неархівної теми; значення, що починаються з символу формули (=, +, -, U+0040), екрануються апострофом (CSV
+   * injection, OWASP). Сторінки по 100 студентів — запити не залежать від студента.
+   * @param {string} userId @param {string} courseId
+   */
+  async exportHeatmap(userId, courseId) {
+    const first = await this.heatmap(userId, courseId, { page: 1, limit: 100 });
+    const items = [...first.items];
+    for (let page = 2; items.length < first.total; page++) {
+      const next = await this.heatmap(userId, courseId, { page, limit: 100 });
+      if (!next.items.length) break;
+      items.push(...next.items);
+    }
+    const topics = first.topics.filter((t) => !t.archivedAt);
+    const lines = [
+      ['displayName', 'email', 'lastActivityAt', ...topics.map((t) => t.title)],
+      ...items.map((r) => {
+        const byTopic = new Map(r.cells.map((/** @type {any} */ c) => [c.topicId, c.mastery]));
+        return [
+          r.displayName,
+          r.email,
+          r.lastActivityAt ?? '',
+          ...topics.map((t) => byTopic.get(t.id) ?? ''),
+        ];
+      }),
+    ];
+    return '\uFEFF' + lines.map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n';
+  }
+
+  /**
+   * Підтвердження засвоєння (SRS-FUN-47): 201 — створено, 200 — уже було (без запису в
+   * журналі); не student курсу або тема іншого курсу → 404; завершений курс → 409.
+   * @param {string} actorId @param {string} courseId @param {string} studentId @param {string} topicId
+   * @returns {Promise<{ created: boolean, confirmation: object }>}
+   */
+  confirm(actorId, courseId, studentId, topicId) {
+    return this.deps.transactionManager.run(async () => {
+      await this.#target(actorId, courseId, studentId, topicId);
+      const repo = this.deps.attemptRepository;
+      const inserted = await repo.insertConfirmation({
+        userId: studentId,
+        topicId,
+        confirmedBy: actorId,
+      });
+      if (inserted)
+        await this.deps.contentAuditLog.record({
+          actorId,
+          action: 'confirm',
+          entity: 'mastery',
+          entityId: studentId,
+          meta: { courseId, topicId },
+        });
+      const row = inserted ?? (await repo.findConfirmation(studentId, topicId));
+      return { created: Boolean(inserted), confirmation: toConfirmation(/** @type {any} */ (row)) };
+    });
+  }
+
+  /**
+   * Відкликання (SRS-FUN-68): відсутнє підтвердження → 404; завершений курс → 409.
+   * @param {string} actorId @param {string} courseId @param {string} studentId @param {string} topicId
+   */
+  revoke(actorId, courseId, studentId, topicId) {
+    return this.deps.transactionManager.run(async () => {
+      await this.#target(actorId, courseId, studentId, topicId);
+      if (!(await this.deps.attemptRepository.deleteConfirmation(studentId, topicId)))
+        throw new DomainError('not-found');
+      await this.deps.contentAuditLog.record({
+        actorId,
+        action: 'revoke',
+        entity: 'mastery',
+        entityId: studentId,
+        meta: { courseId, topicId },
+      });
+    });
+  }
+
+  /** @param {string} actorId @param {string} courseId @param {string} studentId @param {string} topicId */
+  async #target(actorId, courseId, studentId, topicId) {
+    const courses = this.deps.courseRepository;
+    const [role, topics] = await Promise.all([
+      courses.memberRole(courseId, studentId),
+      courses.findTopics(courseId, [topicId]),
+    ]);
+    if (role !== 'student' || topics.length === 0) throw new DomainError('not-found');
+    if (await this.#completed(actorId, courseId)) throw new DomainError('course-completed');
+  }
+
+  /** @param {string} userId @param {string} courseId */
+  async #completed(userId, courseId) {
+    const c = await this.deps.courseRepository.findForUser(courseId, userId);
+    if (!c) throw new DomainError('not-found');
+    return isCourseCompleted(
+      { eventCount: c.event_count, lastEventDate: c.last_event_date },
+      kyivToday(new Date()),
+    );
+  }
 }
+
+/** @param {unknown} v */
+function csvCell(v) {
+  let t = String(v);
+  if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+  return /[",\r\n']/.test(t) ? `"${t.replaceAll('"', '""')}"` : t;
+}
+
+const toConfirmation = (
+  /** @type {import('../../ports/index.js').MasteryConfirmationRow} */ r,
+) => ({
+  userId: r.user_id,
+  topicId: r.topic_id,
+  confirmedBy: r.confirmed_by,
+  confirmedAt: r.confirmed_at.toISOString(),
+});
 
 /** Події антисписування і агрегати exit_count, away_ms (SRS-FUN-37…39, 41). */
 export class AntiCheatEventService {
@@ -91,7 +253,39 @@ export class AntiCheatEventService {
       const accepted = await this.deps.antiCheatEventRepository.insertEvents(a.id, list);
       return { accepted, duplicates: list.length - accepted };
     });
-    this.deps.progressPublisher.emit('attempt.events', { attemptId, studentId: userId });
+    this.deps.progressPublisher.emit('attempt.events', { attemptId });
     return result;
+  }
+
+  /**
+   * Знімок активних спроб курсу (SRS-FUN-71): панель, відкрита посеред спроб, отримує стан до
+   * подій SRS-FUN-43. Пошта — лише для owner і co_instructor (SRS-FUN-76).
+   * @param {string} courseId
+   */
+  async listLive(courseId) {
+    const rows = await this.deps.attemptRepository.listLive(courseId, new Date());
+    return {
+      items: rows.map((r) => ({
+        attemptId: r.attempt_id,
+        userId: r.user_id,
+        displayName: r.display_name,
+        email: r.email,
+        mode: r.mode,
+        startedAt: r.started_at.toISOString(),
+        deadlineAt: r.deadline_at.toISOString(),
+        answered: r.answered,
+        correct: r.correct,
+        exitCount: r.exit_count,
+        awayMs: r.away_ms,
+      })),
+    };
+  }
+
+  /**
+   * Зафіксований стан спроби для подій кімнат курсів (читається після COMMIT).
+   * @param {string} attemptId
+   */
+  liveState(attemptId) {
+    return this.deps.attemptRepository.liveState(attemptId);
   }
 }

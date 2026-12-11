@@ -382,6 +382,39 @@
  *   started_at: Date, finished_at: Date | null, correct_count: number,
  *   total_questions: number }[], total: number }>} listForUser
  * @property {(userId: string) => Promise<StudentTopicRow[]>} listStudentTopics
+ * @property {(courseId: string, page: PageRequest) => Promise<{ total: number,
+ *   rows: HeatmapCellRow[] }>} heatmap сторінка студентів курсу × теми одним запитом
+ * @property {(courseId: string, now: Date) => Promise<LiveAttemptRow[]>} listLive
+ * @property {(attemptId: string) => Promise<LiveStateRow | undefined>} liveState
+ * @property {(userId: string, topicId: string) => Promise<MasteryConfirmationRow | undefined>} findConfirmation
+ * @property {(c: { userId: string, topicId: string, confirmedBy: string }) =>
+ *   Promise<MasteryConfirmationRow | undefined>} insertConfirmation undefined — запис уже є
+ * @property {(userId: string, topicId: string) => Promise<boolean>} deleteConfirmation
+ */
+
+/**
+ * Рядок теплової карти: студент × тема; topic_id NULL — у курсі немає тем.
+ * @typedef {{ user_id: string, display_name: string, email: string,
+ *   last_activity_at: Date | null, topic_id: string | null, answered: number,
+ *   recent: boolean[], confirmed: boolean }} HeatmapCellRow
+ */
+
+/**
+ * @typedef {{ attempt_id: string, user_id: string, display_name: string, email: string,
+ *   mode: string, started_at: Date, deadline_at: Date, answered: number, correct: number,
+ *   exit_count: number, away_ms: number }} LiveAttemptRow
+ */
+
+/**
+ * Стан спроби для подій моніторингу після COMMIT: курси питань спроби і агрегат виходів.
+ * @typedef {{ attempt_id: string, user_id: string, mode: string, status: string,
+ *   started_at: Date, deadline_at: Date, exit_count: number, away_ms: number,
+ *   course_ids: string[] }} LiveStateRow
+ */
+
+/**
+ * @typedef {{ user_id: string, topic_id: string, confirmed_by: string,
+ *   confirmed_at: Date }} MasteryConfirmationRow
  */
 
 /**

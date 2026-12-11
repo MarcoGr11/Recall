@@ -17,6 +17,7 @@ export class TestDeliveryService {
    * @param {import('../../ports/index.js').IAttemptRepository} deps.attemptRepository
    * @param {import('./attemptService.js').AttemptService} deps.attemptService
    * @param {import('../scheduling/index.js').DailyPlanPrioritizer} deps.dailyPlanPrioritizer
+   * @param {import('../monitoring/index.js').ProgressPublisher} deps.progressPublisher
    */
   constructor(deps) {
     this.deps = deps;
@@ -113,6 +114,7 @@ export class TestDeliveryService {
       await this.#releaseInProgress(userId, mode, now);
       throw new DomainError('attempt-in-progress');
     }
+    this.deps.progressPublisher.emit('attempt.started', { attemptId: id }); // після COMMIT
     return this.deps.attemptService.get(userId, id);
   }
 
