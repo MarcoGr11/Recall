@@ -3,6 +3,7 @@
 // multipart-завантаження PDF (UploadMiddleware, SRS-NFR-SEC-07), заголовок Idempotency-Key,
 // 202 + Location і Retry-After для budget-exceeded. Бізнес-логіку на реальних PostgreSQL і
 // Redis перевіряє tests/integration/generation.test.js.
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { BudgetExceededError, DomainError } from '../../src/core/errors/index.js';
@@ -16,7 +17,7 @@ const TOPIC_ID = '0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a94';
 const MATERIAL_ID = '0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a97';
 const JOB_ID = '0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a98';
 const QUESTION_ID = '0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a96';
-const KEY = '0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8aaa';
+const KEY = randomUUID(); // Idempotency-Key генерується під час тесту, без літерала у вихідному коді
 const AT = '2026-12-11T09:15:00.000Z';
 const C = `/courses/${COURSE_ID}`;
 
