@@ -14,7 +14,7 @@ export class PgQuestionReadRepository extends PgRepository {
    */
   async listAvailable({ courseId, topicIds, today }) {
     if (topicIds && !topicIds.length) return [];
-    let query = this.#available(courseId, today);
+    let query = this.#available(today).where('q.course_id', '=', courseId);
     if (topicIds) query = query.where('q.topic_id', 'in', topicIds);
     return this.#withOptions(await query.orderBy('q.id').execute());
   }
@@ -25,41 +25,86 @@ export class PgQuestionReadRepository extends PgRepository {
    * @type {IQuestionReadRepository['listForPractice']}
    */
   async listForPractice({ userId, courseId, topicId, today, limit }) {
+    const query = this.#available(today)
+      .where('q.course_id', '=', courseId)
+      .where('q.topic_id', '=', topicId);
+    return this.#withOptions(await this.#byNeed(query, userId).limit(limit).execute());
+  }
+
+  /**
+   * Доступні питання курсів, де користувач — студент, без питань спроби excludeAttemptId
+   * (LastPlanAttempt, §2.8.2), у порядку SRS-FUN-59; positions — позиції варіантів.
+   * @type {IQuestionReadRepository['listForPlan']}
+   */
+  async listForPlan({ userId, today, excludeAttemptId }) {
+    let query = this.#available(today)
+      .innerJoin('course_members as m', (j) =>
+        j.onRef('m.course_id', '=', 'q.course_id').on('m.user_id', '=', userId),
+      )
+      .where('m.role', '=', 'student')
+      .select((eb) =>
+        eb
+          .selectFrom('question_options as o')
+          .whereRef('o.question_id', '=', 'q.id')
+          .select(sql`array_agg(o.position ORDER BY o.position)`.as('p'))
+          .as('positions'),
+      );
+    if (excludeAttemptId)
+      query = query.where('q.id', 'not in', (eb) =>
+        eb
+          .selectFrom('attempt_questions')
+          .select('question_id')
+          .where('attempt_id', '=', excludeAttemptId),
+      );
+    const rows = await this.#byNeed(query, userId).execute();
+    return rows.map((r) => ({
+      id: r.id,
+      topic_id: r.topic_id,
+      positions: /** @type {number[]} */ (r.positions),
+    }));
+  }
+
+  /**
+   * Порядок SRS-FUN-59: спершу з неправильною відповіддю студента (без voided), далі за
+   * зростанням часу останньої видачі, ще не видані — першими; далі id.
+   * @template {import('kysely').SelectQueryBuilder<any, any, any>} Q @param {Q} query @param {string} userId
+   * @returns {Q}
+   */
+  #byNeed(query, userId) {
     const mine = (/** @type {any} */ eb) =>
       eb
         .selectFrom('attempt_questions as aq')
         .innerJoin('attempts as at', 'at.id', 'aq.attempt_id')
         .whereRef('aq.question_id', '=', 'q.id')
         .where('at.user_id', '=', userId);
-    const rows = await this.#available(courseId, today)
-      .where('q.topic_id', '=', topicId)
-      .orderBy(
-        (eb) =>
-          eb.exists(
-            mine(eb)
-              .innerJoin('answers as an', (j) =>
-                j
-                  .onRef('an.attempt_id', '=', 'aq.attempt_id')
-                  .onRef('an.question_id', '=', 'aq.question_id'),
-              )
-              .where('an.is_correct', '=', false)
-              .where('an.voided', '=', false)
-              .select(sql.lit(1).as('one')),
-          ),
-        'desc',
-      )
-      .orderBy(
-        (eb) => mine(eb).select((s) => s.fn.max('at.started_at').as('t')),
-        sql`asc nulls first`,
-      )
-      .orderBy('q.id')
-      .limit(limit)
-      .execute();
-    return this.#withOptions(rows);
+    return /** @type {Q} */ (
+      query
+        .orderBy(
+          (/** @type {any} */ eb) =>
+            eb.exists(
+              mine(eb)
+                .innerJoin('answers as an', (/** @type {any} */ j) =>
+                  j
+                    .onRef('an.attempt_id', '=', 'aq.attempt_id')
+                    .onRef('an.question_id', '=', 'aq.question_id'),
+                )
+                .where('an.is_correct', '=', false)
+                .where('an.voided', '=', false)
+                .select(sql.lit(1).as('one')),
+            ),
+          'desc',
+        )
+        .orderBy(
+          (/** @type {any} */ eb) =>
+            mine(eb).select((/** @type {any} */ s) => s.fn.max('at.started_at').as('t')),
+          sql`asc nulls first`,
+        )
+        .orderBy('q.id')
+    );
   }
 
-  /** @param {string} courseId @param {string} today */
-  #available(courseId, today) {
+  /** @param {string} today */
+  #available(today) {
     return this.tx
       .executor()
       .selectFrom('questions as q')
@@ -67,7 +112,6 @@ export class PgQuestionReadRepository extends PgRepository {
       .innerJoin('courses as c', 'c.id', 'q.course_id')
       .leftJoin('source_tests as s', 's.id', 'q.source_test_id')
       .leftJoin('control_events as e', 'e.id', 's.control_event_id')
-      .where('q.course_id', '=', courseId)
       .where('q.status', '=', 'approved')
       .where('t.archived_at', 'is', null)
       .where('c.deleted_at', 'is', null)

@@ -62,6 +62,20 @@ export class PgAttemptRepository extends PgRepository {
       .execute();
   }
 
+  /** Остання за started_at завершена спроба daily_plan (LastPlanAttempt, §2.8.2). @type {IAttemptRepository['findLastPlan']} */
+  findLastPlan(userId) {
+    return this.tx
+      .executor()
+      .selectFrom('attempts')
+      .select(['id', 'started_at'])
+      .where('user_id', '=', userId)
+      .where('mode', '=', 'daily_plan')
+      .where('status', 'in', ['finished', 'expired'])
+      .orderBy('started_at', 'desc')
+      .orderBy('id', 'desc')
+      .executeTakeFirst();
+  }
+
   /** @type {IAttemptRepository['findInProgress']} */
   findInProgress(userId, mode) {
     return this.tx
@@ -322,7 +336,11 @@ export class PgAttemptRepository extends PgRepository {
         WHERE t.user_id = ${userId} AND NOT a.voided
       )
       SELECT c.id AS course_id, c.title AS course_title, tp.id AS topic_id,
-             tp.title AS topic_title, tp.position,
+             tp.title AS topic_title, tp.position, c.created_at AS course_created_at,
+             coalesce((SELECT array_agg(to_char(e.event_date, 'YYYY-MM-DD'))
+                       FROM control_event_topics et
+                       JOIN control_events e ON e.id = et.control_event_id
+                       WHERE et.topic_id = tp.id), '{}') AS event_dates,
              (SELECT count(*) FROM mine WHERE mine.topic_id = tp.id)::int AS answered,
              coalesce((SELECT array_agg(is_correct ORDER BY rn) FROM mine
                        WHERE mine.topic_id = tp.id AND rn <= 10), '{}') AS recent,

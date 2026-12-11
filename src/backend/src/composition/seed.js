@@ -1,6 +1,7 @@
 // Демонстраційні дані для розробки (не для production): курс з майбутніми заходами,
 // завершений курс для режиму підтримки (SRS-FUN-58), 2 викладачі, 5 студентів, теми,
-// затверджені питання. Повторний запуск на непорожній БД нічого не змінює.
+// затверджені питання, стани SM-2 з простроченим повторенням — план на день студента непорожній
+// (SRS-FUN-20). Повторний запуск на непорожній БД нічого не змінює.
 // Пароль користувачів — SEED_PASSWORD; без нього хеш випадковий (вхід неможливий).
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -17,8 +18,14 @@ const COURSES = [
     title: 'Бази даних (демо)',
     topics: ['Реляційна модель', 'SQL: вибірка даних', 'Нормалізація', 'Транзакції та ізоляція'],
     events: [
-      { type: 'module', title: 'Модульна контрольна 1', date: 10, topics: [0, 1] },
+      { type: 'module', title: 'Модульна контрольна 1', date: 3, topics: [0, 1] },
       { type: 'exam', title: 'Екзамен', date: 30, topics: [0, 1, 2, 3] },
+    ],
+    // [тема, зсув next_review у днях, repetitions]: прострочені теми заходу через 3 дні;
+    // теми 2 і 3 без стану — нові.
+    reviews: [
+      [0, -5, 1],
+      [1, -2, 1],
     ],
   },
   {
@@ -28,6 +35,12 @@ const COURSES = [
     events: [
       { type: 'credit', title: 'Залік', date: -40, topics: [0, 1] },
       { type: 'exam', title: 'Екзамен', date: -10, topics: [0, 1, 2] },
+    ],
+    // Прострочене повторення → кандидати підтримки.
+    reviews: [
+      [0, -1, 2],
+      [1, -2, 2],
+      [2, -3, 2],
     ],
   },
 ];
@@ -141,25 +154,23 @@ export async function seed(db, { domain, password }) {
         }
       }
 
-      // Завершений курс: стан SM-2 з простроченим повторенням → кандидати підтримки.
-      if (ci === 1)
-        await tx
-          .insertInto('review_states')
-          .values(
-            enrolled.flatMap((user_id) =>
-              topics.map((t, i) => ({
-                user_id,
-                topic_id: t.id,
-                ef: 2.5,
-                interval_days: 6,
-                repetitions: 2,
-                next_review: day(-1 - i),
-                last_quality: 4,
-                reviewed_on: day(-7 - i),
-              })),
-            ),
-          )
-          .execute();
+      await tx
+        .insertInto('review_states')
+        .values(
+          enrolled.flatMap((user_id) =>
+            course.reviews.map(([t, offset, repetitions]) => ({
+              user_id,
+              topic_id: topics[t].id,
+              ef: 2.5,
+              interval_days: repetitions === 1 ? 1 : 6,
+              repetitions,
+              next_review: day(offset),
+              last_quality: 4,
+              reviewed_on: day(offset - (repetitions === 1 ? 1 : 6)),
+            })),
+          ),
+        )
+        .execute();
     }
     return { skipped: false, users: users.length, courses: COURSES.length };
   });

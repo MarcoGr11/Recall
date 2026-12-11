@@ -1,6 +1,9 @@
 // Seed: лише поза production; повторний запуск (повторний docker compose up) не дублює дані.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seed } from '../../src/composition/seed.js';
+import { DailyPlanPrioritizer } from '../../src/core/modules/scheduling/index.js';
+import { createRepositories } from '../../src/outbound/db/repositories/index.js';
+import { PgTransactionManager } from '../../src/outbound/db/transactionManager.js';
 import { freshSchema, rowCounts, runScript, TEST_DB, truncateAll } from '../helpers/db.js';
 
 /** @type {import('kysely').Kysely<any>} */
@@ -30,6 +33,26 @@ describe('seed', () => {
     }
     expect(await rowCounts(db)).toEqual(first);
     expect(await seed(db, { domain: 'chnu.edu.ua' })).toEqual({ skipped: true });
+  });
+
+  it('student1 sees a ready daily plan: overdue topics before the module, maintenance, new topics', async () => {
+    const { id } = await db
+      .selectFrom('users')
+      .select('id')
+      .where('email', '=', 'student1@chnu.edu.ua')
+      .executeTakeFirstOrThrow();
+    const plan = await new DailyPlanPrioritizer(
+      createRepositories(new PgTransactionManager(db)),
+    ).getPlan(id);
+    expect(plan.state).toBe('ready');
+    expect(plan.topics.map((t) => [t.topicTitle, t.list])).toEqual([
+      ['Реляційна модель', 'active'],
+      ['SQL: вибірка даних', 'active'],
+      ['Нормалізація', 'active'],
+      ['Транзакції та ізоляція', 'active'],
+      ['Графи', 'maintenance'],
+      ['Сортування', 'maintenance'],
+    ]);
   });
 
   it.each(['src/composition/seed.js', 'src/composition/reset.js'])(
