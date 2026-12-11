@@ -38,7 +38,10 @@ describe('AnthropicLlmClient (nock, без справжнього Claude API)', 
     const scope = nock(API)
       .post('/v1/messages')
       .reply(529, { type: 'error', error: { type: 'overloaded_error', message: 'x' } });
-    await expect(client().generate(request)).rejects.toMatchObject({ status: 529 });
+    await expect(client().generate(request)).rejects.toMatchObject({
+      kind: 'unavailable',
+      status: 529,
+    });
     expect(scope.isDone()).toBe(true);
     expect(nock.pendingMocks()).toEqual([]);
   });
@@ -57,6 +60,8 @@ describe('network guard (tests/setup.js)', () => {
   it('blocks any unmocked call to the real Claude API', async () => {
     const client = new AnthropicLlmClient({ apiKey: 'test-key', model: 'm' });
     const err = await client.generate(request).catch((e) => e);
-    expect(String(err?.cause?.cause?.message)).toMatch(/Nock: Disallowed net connect/);
+    const messages = [];
+    for (let e = err; e; e = e.cause) messages.push(String(e.message));
+    expect(messages.join('\n')).toMatch(/Nock: Disallowed net connect/);
   });
 });

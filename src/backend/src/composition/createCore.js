@@ -26,10 +26,14 @@ import {
   TestDeliveryService,
 } from '../core/modules/testing/index.js';
 
+/** max_tokens виклику (LLM_MAX_TOKENS) і BaseDelay 5 с (SRS-NFR-ASYNC-03). */
+export const GENERATION_DEFAULTS = Object.freeze({ maxTokens: 8000, baseDelayMs: 5000 });
+
 /**
  * @param {import('../core/ports/index.js').Adapters} a
  * @param {{ allowedEmailDomains: string[], publicBaseUrl?: string,
- *   budget: { dailyUsd: number, courseDailyUsd: number } }} config
+ *   budget: { dailyUsd: number, courseDailyUsd: number },
+ *   generation?: { maxTokens: number, baseDelayMs: number } }} config
  */
 export function createCore(a, config) {
   const progressPublisher = new ProgressPublisher();
@@ -63,7 +67,12 @@ export function createCore(a, config) {
     },
     generation: {
       budgetGuard,
-      generationJobService: new GenerationJobService({ ...a, budgetGuard }),
+      generationJobService: new GenerationJobService({
+        ...a,
+        budgetGuard,
+        budget: config.budget,
+        generation: config.generation ?? GENERATION_DEFAULTS,
+      }),
       moderationService: new ModerationService({ ...a, contentAuditLog }),
     },
     testing: {

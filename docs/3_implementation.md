@@ -151,4 +151,27 @@
 - контрактні: `getDailyPlan` у станах `ready`, `completed` і `empty` з кожною причиною, тема списку `maintenance`; `startAttempt` у режимі daily_plan і 422 `plan-empty` з `reason`;
 - інтеграційні на PostgreSQL і Redis: повний цикл «план → старт → відповіді → завершення → ReviewState (EF, інтервал, `next_review`) → `GET /me/topics` → стан `completed` того самого дня → наступного дня тема з інтервалом 6 зникає, а тема з інтервалом 1 повертається без питань учорашньої спроби»; причини `no-courses`, `no-questions` (чернетки і зарезервовані питання зразка), `all-done`; пріоритет питань з неправильною відповіддю; список підтримки поряд з активними темами (≤ 2 теми по 3 питання) і без них (увесь ліміт); план студента за даними seed.
 
+### 3.2.6 Зріз 6: лекції, генерація питань і модерація
+
+Реалізовано операції лекційних матеріалів тегу Content (`uploadLectureMaterial`, `listLectureMaterials`, `deleteLectureMaterial`), тегу Generation (`createGenerationJob`, `getGenerationJob`, `listGenerationJobs`, `getGenerationBudget`) і модерації чернеток (`approveQuestion`, `rejectQuestion`, `approveQuestions`); перелік і редагування чернеток використовують операції зрізу 3 ([SRS-FUN-09](srs.md#srs-fun-09), [SRS-FUN-12](srs.md#srs-fun-12), [SRS-FUN-22](srs.md#srs-fun-22), [SRS-FUN-24](srs.md#srs-fun-24)…[SRS-FUN-30](srs.md#srs-fun-30), [SRS-FUN-33](srs.md#srs-fun-33), [SRS-FUN-51](srs.md#srs-fun-51), [SRS-FUN-52](srs.md#srs-fun-52), [SRS-FUN-64](srs.md#srs-fun-64), [SRS-FUN-72](srs.md#srs-fun-72), [SRS-FUN-73](srs.md#srs-fun-73), [SRS-FUN-75](srs.md#srs-fun-75), [SRS-FUN-78](srs.md#srs-fun-78), [SRS-NFR-ASYNC-03](srs.md#srs-nfr-async-03), [SRS-NFR-COST-02](srs.md#srs-nfr-cost-02), [SRS-NFR-REL-02](srs.md#srs-nfr-rel-02)). Генерація за зразком (`type = mock_questions`) повертає 501 до зрізу 8. Склад реалізації наведено в табл. 3.8.
+
+Таблиця 3.8 – Реалізація зрізу 6 за шарами
+
+| Шар | Компонент | Що реалізовано |
+| --- | --- | --- |
+| Inbound | CourseController, GenerationController, ModerationController | Multipart-завантаження PDF (ім'я файлу UTF-8), 202 з `Location` і обов'язковим заголовком `Idempotency-Key` (UUID), фільтр задач за статусом, масове схвалення ≤ 100 без повторів питань |
+| Inbound | GenerationJobHandler, MaintenanceJobHandler, ProgressGateway | Результат обробки → повтор BullMQ із затримкою обробника або `UnrecoverableError` (dead); щохвилинна повторна постановка задач `queued`; події `generation.done` і `generation.dead` з `{ job }` у кімнату автора задачі |
+| Core | GenerationJobService | Ключ клієнта, правило generation_no, серверний `idempotency_key`, запис `queued` до постановки в чергу; алгоритм 2.8.3: бюджет, вилучення тексту, промпт з розмежованим блоком і формулюваннями попередніх генерацій, класифікація помилок retry/dead, облік токенів і вартості кожного виклику, чернетки і стан `done` в одній транзакції |
+| Core | BudgetGuard, ModerationService, CourseService | Резерв 0,024 USD на задачу під `pg_advisory_xact_lock`, стан бюджету; схвалення і відхилення лише чернетки (409 `question-not-draft`), масове схвалення атомарно, `duplicateOfId` у черзі модерації; перевірка PDF (текстовий шар, ≤ 60 сторінок, ≤ 40 000 токенів), архівна тема → 422 |
+| Outbound | AnthropicLlmClient, StubLlmClient, RedisIdempotencyStore, BullMqJobQueue, LocalFileStorage | `LlmError` з `kind` і `retry-after`; заглушка з валідною відповіддю потрібного обсягу; ключ клієнта в Redis 24 год; стратегія backoff `generation`; SHA-256 вмісту файлу |
+| Outbound | PgGenerationJobRepository, PgCourseRepository, PgQuestionWriteRepository | Сума вартості і резерву за добу одним запитом, блокування задачі для обробки, формулювання попередніх генерацій; лекційні матеріали; вставка чернеток з `ON CONFLICT (generation_job_id, position) DO NOTHING`, схвалення і відхилення з `version + 1` |
+
+Рішення, прийняті під час реалізації, зафіксовано в [13-TBD](engineering/13-TBD%20відкриті%20питання.md) (записи від 11.12.2026).
+
+**Перевірка зрізу.** Тести зрізу покривають три рівні; справжній Claude API не викликається:
+
+- модульні: валідація відповіді моделі за JSON-схемою (обрізаний і невалідний JSON, порушення правил варіантів), промпт з розмежованим блоком, який неможливо закрити зсередини тексту лекції; BudgetGuard з резервом задач і квотою курсу; класифікація retry/dead для 400, 401, 403, 429 з `retry-after`, 5xx, тайм-ауту, мережевої помилки, порожнього джерела, вичерпаного бюджету і збою PostgreSQL; AnthropicLlmClient через nock (успіх, 429 з `retry-after`, 5xx, тайм-аут, обрізаний JSON);
+- контрактні: кожна операція зрізу — успіх і кожен оголошений код помилки, multipart-завантаження (413, 415, 429), заголовок `Idempotency-Key`, 429 `budget-exceeded` з `Retry-After`;
+- інтеграційні на PostgreSQL (ролі `recall_app` і `recall_worker`) і Redis: повний цикл «PDF → задача → Worker BullMQ зі StubLlmClient → чернетки → відхилення, схвалення, масове схвалення»; повторна генерація з формулюваннями попередньої; ідемпотентність, зокрема паралельні запити з одним ключем; конкурентний BudgetGuard (з 6 паралельних задач у черзі лише 2, покриті квотою); dead letter після трьох спроб, dead без повторів для 401, успіх другої спроби після невалідного JSON з обліком обох викликів.
+
 ## 3.3 Тестування та інструментальний аудит якості

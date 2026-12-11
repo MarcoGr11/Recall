@@ -54,3 +54,26 @@ export const toQuestion = (q, duplicateOfId) => ({
   ...(duplicateOfId !== undefined && { duplicateOfId }),
   createdAt: q.created_at.toISOString(),
 });
+
+/** @param {import('../../ports/index.js').GenerationJobRow} j */
+export const toGenerationJob = (j) => ({
+  id: j.id,
+  courseId: j.course_id,
+  type: j.type,
+  status: j.status,
+  generationNo: j.generation_no,
+  questionCount: j.question_count,
+  batchNo: j.batch_no,
+  attemptsMade: j.attempts_made,
+  error: j.error,
+  draftsCount: j.drafts_count,
+  createdAt: j.created_at.toISOString(),
+  startedAt: j.started_at?.toISOString() ?? null,
+  finishedAt: j.finished_at?.toISOString() ?? null,
+});
+
+/** 00:00 UTC поточної доби і наступної (SRS-NFR-COST-02). @param {Date} now */
+export function utcDay(now) {
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  return { start, next: new Date(start.getTime() + 86_400_000) };
+}

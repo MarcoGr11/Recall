@@ -1,6 +1,6 @@
 // PgCourseRepository: courses, course_members, invite_codes, topics, control_events,
-// control_event_topics (§2.7). Видалені курси (deleted_at) не повертаються жодним читанням
-// (SRS-FUN-66); теми і заходи читаються лише в межах курсу зі шляху.
+// control_event_topics, lecture_materials (§2.7). Видалені курси (deleted_at) не повертаються
+// жодним читанням (SRS-FUN-66); теми, заходи і матеріали читаються лише в межах курсу зі шляху.
 import { sql } from 'kysely';
 import { PgRepository } from './base.js';
 
@@ -482,5 +482,88 @@ export class PgCourseRepository extends PgRepository {
   /** @type {ICourseRepository['deleteControlEvent']} */
   async deleteControlEvent(eventId) {
     await this.tx.executor().deleteFrom('control_events').where('id', '=', eventId).execute();
+  }
+  /** @param {string} courseId */
+  #materials(courseId) {
+    return this.tx
+      .executor()
+      .selectFrom('lecture_materials as m')
+      .innerJoin('courses as c', 'c.id', 'm.course_id')
+      .innerJoin('topics as t', 't.id', 'm.topic_id')
+      .select([
+        'm.id',
+        'm.topic_id',
+        't.archived_at as topic_archived_at',
+        'm.storage_key',
+        'm.original_name',
+        'm.size_bytes',
+        'm.page_count',
+        'm.text_tokens',
+        'm.content_sha256',
+        'm.created_at',
+      ])
+      .where('m.course_id', '=', courseId)
+      .where('c.deleted_at', 'is', null);
+  }
+
+  /** @type {ICourseRepository['insertLectureMaterial']} */
+  async insertLectureMaterial(m) {
+    const { id } = await this.tx
+      .executor()
+      .insertInto('lecture_materials')
+      .values({
+        course_id: m.courseId,
+        topic_id: m.topicId,
+        storage_key: m.storageKey,
+        original_name: m.originalName,
+        size_bytes: m.sizeBytes,
+        page_count: m.pageCount,
+        text_tokens: m.textTokens,
+        content_sha256: m.contentSha256,
+        uploaded_by: m.uploadedBy,
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    return /** @type {any} */ (await this.findLectureMaterial(m.courseId, id));
+  }
+
+  /** @type {ICourseRepository['listLectureMaterials']} */
+  async listLectureMaterials(courseId, page) {
+    const base = this.#materials(courseId);
+    const [items, count] = await Promise.all([
+      base
+        .orderBy('m.created_at', 'desc')
+        .orderBy('m.id', 'desc')
+        .limit(page.limit)
+        .offset(offset(page))
+        .execute(),
+      base
+        .clearSelect()
+        .select((eb) => eb.fn.countAll().as('n'))
+        .executeTakeFirstOrThrow(),
+    ]);
+    return { items: /** @type {any} */ (items), total: Number(count.n) };
+  }
+
+  /** @type {ICourseRepository['findLectureMaterial']} */
+  findLectureMaterial(courseId, id) {
+    return /** @type {any} */ (this.#materials(courseId).where('m.id', '=', id).executeTakeFirst());
+  }
+
+  /** @type {ICourseRepository['lectureMaterialHasJobs']} */
+  async lectureMaterialHasJobs(id) {
+    const row = await this.tx
+      .executor()
+      .selectFrom('generation_jobs')
+      .select('id')
+      .where('lecture_material_id', '=', id)
+      .limit(1)
+      .executeTakeFirst();
+    return Boolean(row);
+  }
+
+  /** @type {ICourseRepository['deleteLectureMaterial']} */
+  async deleteLectureMaterial(id) {
+    await this.tx.executor().deleteFrom('lecture_materials').where('id', '=', id).execute();
   }
 }

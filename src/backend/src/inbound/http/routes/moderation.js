@@ -1,5 +1,6 @@
 // ModerationController (табл. 2.11, табл. 2.16): маршрути з декларацією доступу за x-roles контракту,
-// схеми QuestionCreate, QuestionUpdate, QuestionRetirement за docs/api/openapi.yaml. Інваріант
+// схеми QuestionCreate, QuestionUpdate, QuestionRetirement, QuestionApproval, QuestionRejection,
+// QuestionBulkApproval за docs/api/openapi.yaml. Інваріант
 // «single — рівно один правильний, multi — щонайменше один» перевіряє схема DTO (§2.7.1).
 import { z } from 'zod';
 import { optionsError } from '../../../core/modules/generation/index.js';
@@ -88,6 +89,29 @@ export default [
     path: '/courses/:courseId/question-approvals',
     operationId: 'approveQuestions',
     access: requireCourseRole('owner', 'co_instructor'),
+    schema: {
+      body: z
+        .object({
+          items: z
+            .array(z.object({ questionId: z.uuid(), version }).strict())
+            .min(1)
+            .max(100)
+            .refine(
+              (items) => new Set(items.map((i) => i.questionId)).size === items.length,
+              'Питання повторюється',
+            ),
+        })
+        .strict(),
+    },
+    handler: (core) => async (req, res) => {
+      res.json(
+        await moderation(core).approveQuestions(
+          userId(req),
+          param(req, 'courseId'),
+          req.body.items,
+        ),
+      );
+    },
   },
   {
     method: 'get',
@@ -136,12 +160,34 @@ export default [
     path: '/courses/:courseId/questions/:questionId/approval',
     operationId: 'approveQuestion',
     access: requireCourseRole('owner', 'co_instructor'),
+    schema: { body: z.object({ version }).strict() },
+    handler: (core) => async (req, res) => {
+      res.json(
+        await moderation(core).approveQuestion(
+          userId(req),
+          param(req, 'courseId'),
+          param(req, 'questionId'),
+          req.body,
+        ),
+      );
+    },
   },
   {
     method: 'post',
     path: '/courses/:courseId/questions/:questionId/rejection',
     operationId: 'rejectQuestion',
     access: requireCourseRole('owner', 'co_instructor'),
+    schema: { body: z.object({ version, reason: z.string().trim().min(1).max(500) }).strict() },
+    handler: (core) => async (req, res) => {
+      res.json(
+        await moderation(core).rejectQuestion(
+          userId(req),
+          param(req, 'courseId'),
+          param(req, 'questionId'),
+          req.body,
+        ),
+      );
+    },
   },
   {
     method: 'post',

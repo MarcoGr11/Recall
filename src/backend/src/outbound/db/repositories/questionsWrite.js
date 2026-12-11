@@ -170,6 +170,73 @@ export class PgQuestionWriteRepository extends PgRepository {
     return Number(result.numUpdatedRows);
   }
 
+  /** @type {IQuestionWriteRepository['lockMany']} */
+  lockMany(courseId, ids) {
+    return this.#questions(courseId)
+      .select(['q.id', 'q.status', 'q.version'])
+      .where('q.id', 'in', ids)
+      .orderBy('q.id')
+      .forUpdate('q')
+      .execute();
+  }
+
+  /** @type {IQuestionWriteRepository['approve']} */
+  async approve(ids, userId) {
+    await this.tx
+      .executor()
+      .updateTable('questions')
+      .set({
+        status: 'approved',
+        approved_by: userId,
+        approved_at: new Date(),
+        version: sql`version + 1`,
+        updated_at: new Date(),
+      })
+      .where('id', 'in', ids)
+      .execute();
+  }
+
+  /** @type {IQuestionWriteRepository['reject']} */
+  async reject(questionId, reason) {
+    await this.tx
+      .executor()
+      .updateTable('questions')
+      .set({
+        status: 'rejected',
+        reject_reason: reason,
+        version: sql`version + 1`,
+        updated_at: new Date(),
+      })
+      .where('id', '=', questionId)
+      .execute();
+  }
+
+  /** @type {IQuestionWriteRepository['insertDrafts']} */
+  async insertDrafts({ courseId, topicId, jobId, items }) {
+    const inserted = await this.tx
+      .executor()
+      .insertInto('questions')
+      .values(
+        items.map((q, i) => ({
+          course_id: courseId,
+          topic_id: topicId,
+          type: q.type,
+          status: 'draft',
+          source: 'lecture',
+          stem: q.stem,
+          explanation: q.explanation,
+          generation_job_id: jobId,
+          position: i + 1,
+        })),
+      )
+      .onConflict((oc) => oc.constraint('questions_job_position_key').doNothing())
+      .returning(['id', 'position'])
+      .execute();
+    for (const { id, position } of inserted)
+      await this.#insertOptions(id, items[position - 1].options);
+    return inserted.length;
+  }
+
   /** @param {string} questionId @param {{ text: string, isCorrect: boolean }[]} options */
   async #insertOptions(questionId, options) {
     await this.tx

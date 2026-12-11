@@ -8,7 +8,7 @@ import { createGenerationJobHandler } from '../inbound/queue/generationJobHandle
 import { createMaintenanceJobHandler, SCHEDULES } from '../inbound/queue/maintenanceJobHandler.js';
 import { AnthropicLlmClient } from '../outbound/llm/anthropicLlmClient.js';
 import { StubLlmClient } from '../outbound/llm/stubLlmClient.js';
-import { createRedis, QUEUES } from '../outbound/queue/bullmqJobQueue.js';
+import { createRedis, generationBackoff, QUEUES } from '../outbound/queue/bullmqJobQueue.js';
 import { buildAdapters, coreConfig, onShutdown } from './adapters.js';
 import { createCore } from './createCore.js';
 
@@ -34,9 +34,10 @@ for (const { id, repeat } of Object.values(SCHEDULES))
   await maintenanceQueue.upsertJobScheduler(id, repeat, { name: id });
 
 const workers = [
-  new Worker(QUEUES.generation, createGenerationJobHandler({ core, llmClient, logger }), {
+  new Worker(QUEUES.generation, createGenerationJobHandler({ core, logger }), {
     connection: createRedis(env.REDIS_URL, redisError),
     concurrency: 2,
+    settings: { backoffStrategy: generationBackoff },
   }),
   new Worker(QUEUES.maintenance, createMaintenanceJobHandler({ core, logger }), {
     connection: createRedis(env.REDIS_URL, redisError),

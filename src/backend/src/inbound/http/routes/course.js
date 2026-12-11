@@ -1,6 +1,7 @@
 // CourseController (табл. 2.11, табл. 2.16): маршрути з декларацією доступу за x-roles контракту,
 // схеми тіла і query за docs/api/openapi.yaml (CourseCreate, InviteCodeCreate, …).
 import { z } from 'zod';
+import { DomainError } from '../../../core/errors/index.js';
 import { pageQuery } from '../middleware/validation.js';
 import { authenticated, requireCourseRole } from './access.js';
 
@@ -302,12 +303,24 @@ export default [
     path: '/courses/:courseId/lecture-materials',
     operationId: 'listLectureMaterials',
     access: requireCourseRole('owner', 'co_instructor'),
+    schema: { query: pageQuery },
+    handler: (core) => async (req, res) => {
+      res.json(await courses(core).listLectureMaterials(courseId(req), page(req)));
+    },
   },
   {
     method: 'delete',
     path: '/courses/:courseId/lecture-materials/:lectureMaterialId',
     operationId: 'deleteLectureMaterial',
     access: requireCourseRole('owner', 'co_instructor'),
+    handler: (core) => async (req, res) => {
+      await courses(core).deleteLectureMaterial(
+        userId(req),
+        courseId(req),
+        param(req, 'lectureMaterialId'),
+      );
+      res.status(204).end();
+    },
   },
   {
     method: 'post',
@@ -315,6 +328,27 @@ export default [
     operationId: 'uploadLectureMaterial',
     access: requireCourseRole('owner', 'co_instructor'),
     upload: 'pdf',
+    schema: { body: z.object({}).strict() }, // LectureMaterialUpload: лише частина file
+    handler: (core) => async (req, res) => {
+      const file = req.file;
+      if (!file)
+        throw new DomainError('validation-error', {
+          errors: [{ pointer: '/file', detail: 'Потрібна частина file з PDF' }],
+        });
+      res.status(201).json(
+        await courses(core).uploadLectureMaterial(
+          userId(req),
+          courseId(req),
+          param(req, 'topicId'),
+          {
+            path: file.path,
+            // multer декодує ім'я як latin1; клієнт надсилає UTF-8.
+            originalName: Buffer.from(file.originalname, 'latin1').toString('utf8').slice(0, 255),
+            size: file.size,
+          },
+        ),
+      );
+    },
   },
   {
     method: 'get',

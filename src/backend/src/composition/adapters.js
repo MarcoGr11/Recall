@@ -1,5 +1,6 @@
 // Створення адаптерів Outbound (спільне для api.js і worker.js).
 import { createDb } from '../outbound/db/kysely.js';
+import { GENERATION_DEFAULTS } from './createCore.js';
 import { createRepositories } from '../outbound/db/repositories/index.js';
 import { PgTransactionManager } from '../outbound/db/transactionManager.js';
 import { ConsoleMailSender } from '../outbound/mail/consoleMailSender.js';
@@ -46,6 +47,10 @@ export const coreConfig = (env) => ({
   allowedEmailDomains: env.ALLOWED_EMAIL_DOMAINS,
   publicBaseUrl: env.PUBLIC_BASE_URL,
   budget: { dailyUsd: env.BUDGET_DAILY_USD, courseDailyUsd: env.BUDGET_COURSE_DAILY_USD },
+  generation: {
+    ...GENERATION_DEFAULTS,
+    maxTokens: env.LLM_MAX_TOKENS ?? GENERATION_DEFAULTS.maxTokens,
+  },
 });
 
 /**

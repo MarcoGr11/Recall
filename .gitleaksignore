@@ -8,3 +8,7 @@ d308cbe2a9311f4fefc06be6d5e3bafa8e02aa5a:docs/api/openapi.yaml:generic-api-key:2
 d308cbe2a9311f4fefc06be6d5e3bafa8e02aa5a:docs/api/openapi.yaml:generic-api-key:221
 d308cbe2a9311f4fefc06be6d5e3bafa8e02aa5a:docs/api/openapi.yaml:generic-api-key:249
 d308cbe2a9311f4fefc06be6d5e3bafa8e02aa5a:docs/api/openapi.yaml:generic-api-key:310
+# Коміт c7837dd (зріз 6): константа KEY контрактного тесту — фіктивний UUID заголовка
+# Idempotency-Key, не секрет. Джерело виправлено (UUID генерується під час тесту), виняток —
+# лише для цього історичного коміту, щоб не переписувати історію гілки.
+c7837ddf1268d1812c3092ec8e00c6747307ff60:src/backend/tests/contract/generation.test.js:generic-api-key:19
