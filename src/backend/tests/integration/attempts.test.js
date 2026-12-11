@@ -492,7 +492,7 @@ describe('time limit and maintenance (SRS-FUN-15)', () => {
 
     const handler = createMaintenanceJobHandler({ core: workerCore, logger });
     const tick = (/** @type {string} */ name) => handler(/** @type {any} */ ({ id: '1', name }));
-    expect(await tick('maintenance-daily')).toEqual({ expiredAttemptIds: [] });
+    expect(await tick('maintenance-daily')).toEqual({ expiredAttemptIds: [], purgedEvents: 0 });
     expect(await tick('maintenance-minutely')).toEqual({
       expiredAttemptIds: [late],
       requeuedJobs: 0,

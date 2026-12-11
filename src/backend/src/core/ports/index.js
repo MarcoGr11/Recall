@@ -259,6 +259,30 @@
  *   матеріал невидаленого курсу
  * @property {(id: string) => Promise<boolean>} lectureMaterialHasJobs задачі генерації (SRS-FUN-64)
  * @property {(id: string) => Promise<void>} deleteLectureMaterial
+ * @property {(t: { courseId: string, controlEventId: string, storageKey: string,
+ *   originalName: string, sizeBytes: number, pageCount: number, textTokens: number,
+ *   contentSha256: Buffer, timeLimitMinutes: number, uploadedBy: string,
+ *   structure: { topicId: string, questionType: QuestionType, questionCount: number }[] })
+ *   => Promise<SourceTestRow>} insertSourceTest зразок і його структура (SRS-FUN-10, SRS-FUN-34)
+ * @property {(courseId: string, page: PageRequest) => Promise<{ items: SourceTestRow[], total: number }>} listSourceTests
+ *   за спаданням часу завантаження
+ * @property {(courseId: string, id: string) => Promise<SourceTestRow | undefined>} findSourceTest
+ *   зразок невидаленого курсу
+ */
+
+/**
+ * Метадані зразка тесту зі структурою; вміст файлу не повертається (SRS-FUN-11).
+ * @typedef {object} SourceTestRow
+ * @property {string} id
+ * @property {string} control_event_id
+ * @property {string} storage_key
+ * @property {number} page_count
+ * @property {number} text_tokens
+ * @property {Buffer} content_sha256
+ * @property {number} time_limit_minutes
+ * @property {Date} created_at
+ * @property {{ topic_id: string, title: string, question_type: QuestionType,
+ *   question_count: number }[]} structure за позицією теми, далі тип
  */
 
 /**
@@ -477,6 +501,10 @@
  * @property {(f: { userId: string, today: string, excludeAttemptId: string | null }) =>
  *   Promise<{ id: string, topic_id: string, positions: number[] }[]>} listForPlan
  *   доступні питання студентських курсів без питань excludeAttemptId, у порядку SRS-FUN-59
+ * @property {(f: { userId: string, sourceTestId: string }) => Promise<{ id: string,
+ *   topic_id: string, type: QuestionType, positions: number[], last_issued_at: Date | null }[]>} listForMockTest
+ *   пул пробного тесту: approved питання зразка неархівних тем; last_issued_at — остання
+ *   видача студенту (SRS-FUN-36)
  */
 
 /**
@@ -504,18 +532,64 @@
  *   draft → approved, approved_by, approved_at, version + 1
  * @property {(questionId: string, reason: string) => Promise<void>} reject
  *   draft → rejected, reject_reason, version + 1
- * @property {(d: { courseId: string, topicId: string, jobId: string,
- *   items: { type: QuestionType, stem: string, explanation: string | null,
- *   options: { text: string, isCorrect: boolean }[] }[] }) => Promise<number>} insertDrafts
- *   чернетки source lecture з position := i + 1; ON CONFLICT (generation_job_id, position)
+ * @property {(d: { courseId: string, topicId: string | null, jobId: string,
+ *   sourceTestId?: string, items: { type: QuestionType, stem: string, explanation: string | null,
+ *   topicId?: string, options: { text: string, isCorrect: boolean }[] }[] }) => Promise<number>} insertDrafts
+ *   чернетки source lecture (тема задачі) або source_test (тема варіанта) з position := i + 1; ON CONFLICT (generation_job_id, position)
  *   DO NOTHING — повторна доставка задачі не створює дублікатів (§2.8.3, крок 10)
  */
 /**
  * @typedef {object} IAntiCheatEventRepository
  * @property {(attemptId: string, events: { clientEventId: string, type: string, occurredAt: string,
- *   durationMs?: number | null }[]) => Promise<number>} insertEvents
- *   кількість нових подій; дублікати за client_event_id пропускаються
+ *   durationMs?: number | null }[]) => Promise<{ type: string, occurred_at: Date,
+ *   duration_ms: number | null }[]>} insertEvents
+ *   нові події; дублікати за client_event_id пропускаються
  * @property {(attemptId: string, t: { exitCount: number, awayMs: number }) => Promise<void>} raiseTotals
+ * @property {(today: string) => Promise<number>} purgeExpired
+ *   події спроб mock_test курсів, де дата останнього заходу + 90 днів < today (SRS-FUN-49)
+ */
+
+/**
+ * Пробні тести (табл. 2.2, модуль testing; SRS-FUN-34, SRS-FUN-35, SRS-FUN-70).
+ * @typedef {object} IMockTestRepository
+ * @property {(courseId: string, controlEventId: string) => Promise<MockTestRow | undefined>} findByEvent
+ *   опублікований пробний тест заходу невидаленого курсу
+ * @property {(courseId: string, page: PageRequest) => Promise<{ items: MockTestRow[], total: number }>} list
+ *   за датою заходу
+ * @property {(m: { controlEventId: string, sourceTestId: string, publishedBy: string }) =>
+ *   Promise<boolean>} upsert true — опубліковано вперше, false — замінено зразок
+ * @property {(controlEventId: string) => Promise<boolean>} hasAttempts
+ * @property {(controlEventId: string) => Promise<void>} delete
+ * @property {(sourceTestId: string) => Promise<{ topic_id: string, type: QuestionType, n: number }[]>} approvedPool
+ *   кількість approved питань зразка неархівних тем за «тема × тип»
+ * @property {(courseId: string, controlEventId: string, page: PageRequest) => Promise<{
+ *   total: number, items: MockTestResultRow[] }>} results студенти курсу за displayName
+ */
+
+/**
+ * @typedef {object} MockTestRow
+ * @property {string} id
+ * @property {string} control_event_id
+ * @property {string} source_test_id
+ * @property {ControlEventType} event_type
+ * @property {string} event_title
+ * @property {string} event_date YYYY-MM-DD
+ * @property {number} time_limit_minutes
+ * @property {number} question_count сума структури зразка
+ * @property {Date} published_at
+ */
+
+/**
+ * Спроби finished і expired; last — остання за started_at (SRS-FUN-70).
+ * @typedef {object} MockTestResultRow
+ * @property {string} user_id
+ * @property {string} display_name
+ * @property {string} email
+ * @property {number} attempts
+ * @property {number | null} best_score
+ * @property {number | null} last_score
+ * @property {number | null} last_exit_count
+ * @property {{ topicId: string, correct: number, total: number }[] | null} last_topics
  */
 /**
  * Журнал дій і подій безпеки (§2.4); `recall_app` має лише INSERT і SELECT.
@@ -547,8 +621,8 @@
 
 /**
  * Задача під блокуванням worker-процесу з даними джерела (§2.8.3, кроки 1–4).
- * @typedef {GenerationJobRow & { lecture_material_id: string, topic_id: string,
- *   storage_key: string, text_tokens: number }} GenerationWorkRow
+ * @typedef {GenerationJobRow & { lecture_material_id: string | null, source_test_id: string | null,
+ *   topic_id: string | null, storage_key: string, text_tokens: number }} GenerationWorkRow
  */
 
 /**
@@ -560,8 +634,12 @@
  * @property {(lectureMaterialId: string) => Promise<(GenerationJobRow & { live_questions: number })
  *   | undefined>} latestForMaterial
  *   задача з найбільшим generation_no; live_questions — її питання draft і approved
- * @property {(j: { courseId: string, type: GenerationJobType, lectureMaterialId: string,
- *   generationNo: number, questionCount: number, idempotencyKey: Buffer, requestedBy: string })
+ * @property {(sourceTestId: string) => Promise<{ generation_no: number, all_final: boolean,
+ *   live_questions: number } | undefined>} latestForSourceTest
+ *   останнє покоління задач-партій зразка: усі в done або dead; питання draft і approved
+ * @property {(j: { courseId: string, type: GenerationJobType, lectureMaterialId?: string,
+ *   sourceTestId?: string, generationNo: number, questionCount?: number, batchNo?: number,
+ *   idempotencyKey: Buffer, requestedBy: string })
  *   => Promise<GenerationJobRow | undefined>} insert undefined — idempotency_key уже зайнятий
  * @property {(key: Buffer) => Promise<GenerationJobRow | undefined>} findByKey
  * @property {(courseId: string, jobId: string) => Promise<GenerationJobRow | undefined>} find
@@ -609,6 +687,7 @@
  * @property {IQuestionReadRepository} questionReadRepository
  * @property {IQuestionWriteRepository} questionWriteRepository
  * @property {IAntiCheatEventRepository} antiCheatEventRepository
+ * @property {IMockTestRepository} mockTestRepository
  * @property {IAuditLogRepository} auditLogRepository
  * @property {IGenerationJobRepository} generationJobRepository
  * @property {ICourseRooms} [courseRooms] Лише в Backend API (кімнати Socket.io).

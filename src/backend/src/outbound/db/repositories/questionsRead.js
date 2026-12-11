@@ -65,6 +65,41 @@ export class PgQuestionReadRepository extends PgRepository {
   }
 
   /**
+   * Пул пробного тесту (SRS-FUN-36): approved питання зразка неархівних тем невидаленого курсу
+   * з часом останньої видачі студенту; резерв до дати заходу тут не застосовується.
+   * @type {IQuestionReadRepository['listForMockTest']}
+   */
+  async listForMockTest({ userId, sourceTestId }) {
+    const rows = await this.tx
+      .executor()
+      .selectFrom('questions as q')
+      .innerJoin('topics as t', 't.id', 'q.topic_id')
+      .innerJoin('courses as c', 'c.id', 'q.course_id')
+      .where('q.source_test_id', '=', sourceTestId)
+      .where('q.status', '=', 'approved')
+      .where('t.archived_at', 'is', null)
+      .where('c.deleted_at', 'is', null)
+      .select(['q.id', 'q.topic_id', 'q.type'])
+      .select((eb) => [
+        eb
+          .selectFrom('question_options as o')
+          .whereRef('o.question_id', '=', 'q.id')
+          .select(sql`array_agg(o.position ORDER BY o.position)`.as('p'))
+          .as('positions'),
+        eb
+          .selectFrom('attempt_questions as aq')
+          .innerJoin('attempts as at', 'at.id', 'aq.attempt_id')
+          .whereRef('aq.question_id', '=', 'q.id')
+          .where('at.user_id', '=', userId)
+          .select((s) => s.fn.max('at.started_at').as('t'))
+          .as('last_issued_at'),
+      ])
+      .orderBy('q.id')
+      .execute();
+    return /** @type {any} */ (rows);
+  }
+
+  /**
    * Порядок SRS-FUN-59: спершу з неправильною відповіддю студента (без voided), далі за
    * зростанням часу останньої видачі, ще не видані — першими; далі id.
    * @template {import('kysely').SelectQueryBuilder<any, any, any>} Q @param {Q} query @param {string} userId

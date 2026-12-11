@@ -212,17 +212,18 @@ export class PgQuestionWriteRepository extends PgRepository {
   }
 
   /** @type {IQuestionWriteRepository['insertDrafts']} */
-  async insertDrafts({ courseId, topicId, jobId, items }) {
+  async insertDrafts({ courseId, topicId, jobId, sourceTestId, items }) {
     const inserted = await this.tx
       .executor()
       .insertInto('questions')
       .values(
         items.map((q, i) => ({
           course_id: courseId,
-          topic_id: topicId,
+          topic_id: /** @type {string} */ (q.topicId ?? topicId),
           type: q.type,
           status: 'draft',
-          source: 'lecture',
+          source: sourceTestId ? 'source_test' : 'lecture',
+          source_test_id: sourceTestId ?? null,
           stem: q.stem,
           explanation: q.explanation,
           generation_job_id: jobId,

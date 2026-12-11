@@ -135,5 +135,22 @@ export const toLectureMaterial = (m) => ({
   uploadedAt: m.created_at.toISOString(),
 });
 
+/**
+ * Метадані зразка без вмісту файлу (SRS-FUN-11).
+ * @param {import('../../ports/index.js').SourceTestRow} t
+ */
+export const toSourceTest = (t) => ({
+  id: t.id,
+  controlEventId: t.control_event_id,
+  timeLimitMinutes: t.time_limit_minutes,
+  pageCount: t.page_count,
+  structure: t.structure.map((x) => ({
+    topicId: x.topic_id,
+    questionType: x.question_type,
+    questionCount: x.question_count,
+  })),
+  uploadedAt: t.created_at.toISOString(),
+});
+
 /** Обмеження вилученого тексту PDF (SRS-FUN-51). */
 export const PDF_LIMITS = Object.freeze({ pages: 60, tokens: 40_000 });

@@ -22,7 +22,12 @@ import { createRedis } from '../../src/outbound/queue/bullmqJobQueue.js';
 import { signToken, TEST_ENV } from '../helpers/app.js';
 import { fakeAdapters, TEST_CORE_CONFIG } from '../helpers/core.js';
 import { connect, freshSchema, TEST_REDIS_URL, truncateAll } from '../helpers/db.js';
-import { createQuestion, createUser } from '../helpers/factory.js';
+import {
+  createControlEvent,
+  createQuestion,
+  createSourceTest,
+  createUser,
+} from '../helpers/factory.js';
 
 const logger = createLogger({ name: 'test', level: 'silent' });
 /** @type {import('kysely').Kysely<any>} */ let db;
@@ -271,6 +276,68 @@ describe('progress events after COMMIT (SRS-FUN-43)', () => {
       studentId: c.student,
       status: 'finished',
     });
+  });
+
+  it('mock_test: teacher receives each new anti-cheating event once (SRS-FUN-43)', async () => {
+    const c = await course();
+    const event = await createControlEvent(db, c.id, '2099-01-01');
+    const sourceTestId = await createSourceTest(db, {
+      courseId: c.id,
+      controlEventId: event,
+      uploadedBy: c.owner,
+    });
+    await db
+      .insertInto('source_test_structure')
+      .values({
+        source_test_id: sourceTestId,
+        topic_id: c.topicId,
+        question_type: 'single',
+        question_count: 1,
+      })
+      .execute();
+    for (let i = 0; i < 2; i++)
+      await createQuestion(db, c.id, c.owner, {
+        topicId: c.topicId,
+        status: 'approved',
+        sourceTestId,
+      });
+    await db
+      .insertInto('mock_tests')
+      .values({ control_event_id: event, source_test_id: sourceTestId, published_by: c.owner })
+      .execute();
+    const teacher = await connected(c.owner);
+    await join(teacher, { courseId: c.id });
+
+    const started = next(teacher, 'attempt.started');
+    const attempt = (
+      await as(c.student).post('/attempts', {
+        mode: 'mock_test',
+        courseId: c.id,
+        controlEventId: event,
+      })
+    ).body;
+    expect(await started).toMatchObject({ attemptId: attempt.id, mode: 'mock_test' });
+
+    const leave = {
+      clientEventId: crypto.randomUUID(),
+      type: 'app_background',
+      occurredAt: '2026-12-11T09:20:00.000Z',
+      durationMs: 7000,
+    };
+    const first = next(teacher, 'attempt.events');
+    await as(c.student).post(`/attempts/${attempt.id}/events`, { events: [leave] });
+    expect(await first).toMatchObject({
+      attemptId: attempt.id,
+      studentId: c.student,
+      exitCount: 1,
+      awayMs: 7000,
+      events: [{ type: 'app_background', occurredAt: leave.occurredAt, durationMs: 7000 }],
+    });
+
+    // Повторна доставка: агрегат той самий, нових подій немає.
+    const again = next(teacher, 'attempt.events');
+    await as(c.student).post(`/attempts/${attempt.id}/events`, { events: [leave] });
+    expect(await again).toMatchObject({ exitCount: 1, events: [] });
   });
 
   it('removed co-instructor leaves the room; deleted course → the owner leaves too', async () => {

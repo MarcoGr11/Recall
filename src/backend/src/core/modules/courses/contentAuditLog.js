@@ -4,9 +4,9 @@
  * @typedef {object} AuditEntry
  * @property {string} actorId
  * @property {'create' | 'update' | 'delete' | 'revoke' | 'leave' | 'transfer_ownership' | 'archive'
- *   | 'unarchive' | 'retire' | 'approve' | 'reject' | 'confirm'} action
+ *   | 'unarchive' | 'retire' | 'approve' | 'reject' | 'confirm' | 'upload' | 'publish'} action
  * @property {'course' | 'member' | 'invite_code' | 'topic' | 'control_event' | 'question'
- *   | 'lecture_material' | 'mastery'} entity
+ *   | 'lecture_material' | 'mastery' | 'source_test' | 'mock_test'} entity
  * @property {string} entityId для member — ідентифікатор користувача, курс — у meta
  * @property {Record<string, unknown>} [meta]
  */

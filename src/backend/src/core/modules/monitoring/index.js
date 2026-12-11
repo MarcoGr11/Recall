@@ -247,14 +247,32 @@ export class AntiCheatEventService {
       if (a.status !== 'in_progress') throw new DomainError('attempt-finished');
       if (!mock) {
         await this.deps.antiCheatEventRepository.raiseTotals(a.id, /** @type {any} */ (totals));
-        return { accepted: 0, duplicates: 0 };
+        return { accepted: 0, duplicates: 0, added: null };
       }
       const list = /** @type {NonNullable<typeof events>} */ (events);
-      const accepted = await this.deps.antiCheatEventRepository.insertEvents(a.id, list);
-      return { accepted, duplicates: list.length - accepted };
+      const added = await this.deps.antiCheatEventRepository.insertEvents(a.id, list);
+      return { accepted: added.length, duplicates: list.length - added.length, added };
     });
-    this.deps.progressPublisher.emit('attempt.events', { attemptId });
-    return result;
+    // Нові події mock_test — у панель викладача поштучно (SRS-FUN-43, рішення 11.12.2026).
+    this.deps.progressPublisher.emit('attempt.events', {
+      attemptId,
+      ...(result.added && {
+        events: result.added.map((e) => ({
+          type: e.type,
+          occurredAt: e.occurred_at.toISOString(),
+          durationMs: e.duration_ms,
+        })),
+      }),
+    });
+    return { accepted: result.accepted, duplicates: result.duplicates };
+  }
+
+  /**
+   * Строк зберігання подій mock_test — 90 днів після останнього заходу курсу (SRS-FUN-49).
+   * @param {Date} [now]
+   */
+  purgeExpired(now = new Date()) {
+    return this.deps.antiCheatEventRepository.purgeExpired(kyivToday(now));
   }
 
   /**

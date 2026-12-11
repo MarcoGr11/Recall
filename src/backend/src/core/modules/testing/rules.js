@@ -83,3 +83,26 @@ export const toAttempt = (a, questions) => ({
   ),
   ...(a.result && { result: toResult(a, a.result, questions) }),
 });
+
+/**
+ * Вибір питань пробного тесту (SRS-FUN-36): для кожної комбінації «тема × тип» структури —
+ * спершу ще не видані студенту, далі давніше видані; рівні — у випадковому порядку (shuffle
+ * перед стабільним сортуванням). Пул ≥ (k + 1) × структура → без повторів k попередніх спроб.
+ * Комбінація з меншим пулом → null.
+ * @template {{ topic_id: string, type: string, last_issued_at: Date | null }} Q
+ * @param {Q[]} pool
+ * @param {{ topicId: string, questionType: string, questionCount: number }[]} structure
+ * @returns {Q[] | null}
+ */
+export function pickMockQuestions(pool, structure) {
+  const at = (/** @type {Q} */ q) => q.last_issued_at?.getTime() ?? -Infinity;
+  const picked = [];
+  for (const s of structure) {
+    const candidates = shuffle(
+      pool.filter((q) => q.topic_id === s.topicId && q.type === s.questionType),
+    ).sort((a, b) => at(a) - at(b));
+    if (candidates.length < s.questionCount) return null;
+    picked.push(...candidates.slice(0, s.questionCount));
+  }
+  return picked;
+}

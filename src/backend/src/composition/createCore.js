@@ -79,7 +79,7 @@ export function createCore(a, config) {
     testing: {
       testDeliveryService,
       attemptService,
-      mockTestService: new MockTestService({ ...a, testDeliveryService }),
+      mockTestService: new MockTestService({ ...a, contentAuditLog, testDeliveryService }),
     },
     scheduling: { dailyPlanPrioritizer },
     monitoring: {

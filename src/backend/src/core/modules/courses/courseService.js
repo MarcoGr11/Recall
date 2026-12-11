@@ -1,7 +1,8 @@
 // CourseService (табл. 2.11): курси і склад курсу — створення, читання, зміна назви, видалення
 // (SRS-FUN-66), учасники (SRS-FUN-76), виключення і вихід (SRS-FUN-67, SRS-FUN-69), передача
 // власності (SRS-FUN-65); теми з архівацією і контрольні заходи (SRS-FUN-07, SRS-FUN-08,
-// SRS-FUN-64); лекційні матеріали PDF (SRS-FUN-09, SRS-FUN-51). Зразки — наступні зрізи.
+// SRS-FUN-64); лекційні матеріали PDF (SRS-FUN-09, SRS-FUN-51); зразки тестів зі структурою
+// (SRS-FUN-10, SRS-FUN-34).
 import { DomainError } from '../../errors/index.js';
 import {
   kyivToday,
@@ -13,6 +14,7 @@ import {
   toLectureMaterial,
   toMember,
   toPage,
+  toSourceTest,
   toTopic,
 } from './rules.js';
 
@@ -289,14 +291,7 @@ export class CourseService {
       throw new DomainError('invalid-reference', {
         errors: [{ pointer: '/topicId', detail: 'Тема архівна' }],
       });
-    // Пошкоджений PDF або тайм-аут вилучення — текстовий шар недоступний.
-    const pdf = await this.deps.pdfTextExtractor.extract(file.path).catch(() => null);
-    const text = pdf?.text.trim() ?? '';
-    if (!pdf || !text) throw new DomainError('pdf-no-text-layer');
-    const textTokens = Math.ceil(text.length / 3);
-    if (pdf.pageCount > PDF_LIMITS.pages || textTokens > PDF_LIMITS.tokens)
-      throw new DomainError('pdf-too-long');
-
+    const pdf = await this.#readPdf(file.path);
     const { key, sha256 } = await this.deps.fileStorage.save(file.path);
     try {
       return await this.deps.transactionManager.run(async () => {
@@ -308,7 +303,7 @@ export class CourseService {
           originalName: file.originalName,
           sizeBytes: file.size,
           pageCount: pdf.pageCount,
-          textTokens,
+          textTokens: pdf.textTokens,
           contentSha256: sha256,
           uploadedBy: userId,
         });
@@ -319,6 +314,86 @@ export class CourseService {
       await this.deps.fileStorage.remove(key).catch(() => {});
       throw err;
     }
+  }
+
+  /** Пошкоджений PDF або тайм-аут вилучення — текстовий шар недоступний (SRS-FUN-51). @param {string} path */
+  async #readPdf(path) {
+    const pdf = await this.deps.pdfTextExtractor.extract(path).catch(() => null);
+    const text = pdf?.text.trim() ?? '';
+    if (!pdf || !text) throw new DomainError('pdf-no-text-layer');
+    const textTokens = Math.ceil(text.length / 3);
+    if (pdf.pageCount > PDF_LIMITS.pages || textTokens > PDF_LIMITS.tokens)
+      throw new DomainError('pdf-too-long');
+    return { pageCount: pdf.pageCount, textTokens };
+  }
+
+  /**
+   * Зразок тесту контрольного заходу зі структурою «тема × тип → кількість» (SRS-FUN-10,
+   * SRS-FUN-34): повторна пара або сума понад 100 → 400; тема іншого курсу → 404, архівна → 422.
+   * Структура зберігається в одній транзакції зі зразком.
+   * @param {string} userId @param {string} courseId @param {string} eventId
+   * @param {{ path: string, originalName: string, size: number }} file
+   * @param {{ timeLimitMinutes: number, structure: { topicId: string,
+   *   questionType: import('../../ports/index.js').QuestionType, questionCount: number }[] }} input
+   */
+  async uploadSourceTest(userId, courseId, eventId, file, { timeLimitMinutes, structure }) {
+    const repo = this.deps.courseRepository;
+    const pairs = structure.map((x) => `${x.topicId}:${x.questionType}`);
+    const dup = pairs.findIndex((p, i) => pairs.indexOf(p) !== i);
+    if (dup >= 0)
+      throw new DomainError('validation-error', {
+        errors: [{ pointer: `/structure/${dup}`, detail: 'Пара «тема × тип» повторюється' }],
+      });
+    if (structure.reduce((n, x) => n + x.questionCount, 0) > 100)
+      throw new DomainError('validation-error', {
+        errors: [{ pointer: '/structure', detail: 'Сума питань структури — не більше 100' }],
+      });
+    if (!(await repo.findControlEvent(courseId, eventId))) throw new DomainError('not-found');
+    const ids = [...new Set(structure.map((x) => x.topicId))];
+    const topics = await repo.findTopics(courseId, ids);
+    if (topics.length !== ids.length) throw new DomainError('not-found');
+    const archived = structure.findIndex(
+      (x) => topics.find((t) => t.id === x.topicId)?.archived_at,
+    );
+    if (archived >= 0)
+      throw new DomainError('invalid-reference', {
+        errors: [{ pointer: `/structure/${archived}/topicId`, detail: 'Тема архівна' }],
+      });
+
+    const pdf = await this.#readPdf(file.path);
+    const { key, sha256 } = await this.deps.fileStorage.save(file.path);
+    try {
+      return await this.deps.transactionManager.run(async () => {
+        await this.#lock(courseId);
+        const t = await repo.insertSourceTest({
+          courseId,
+          controlEventId: eventId,
+          storageKey: key,
+          originalName: file.originalName,
+          sizeBytes: file.size,
+          pageCount: pdf.pageCount,
+          textTokens: pdf.textTokens,
+          contentSha256: sha256,
+          timeLimitMinutes,
+          uploadedBy: userId,
+          structure,
+        });
+        await this.#audit(userId, 'upload', 'source_test', t.id, {
+          courseId,
+          controlEventId: eventId,
+        });
+        return toSourceTest(t);
+      });
+    } catch (err) {
+      await this.deps.fileStorage.remove(key).catch(() => {});
+      throw err;
+    }
+  }
+
+  /** SRS-FUN-10. @param {string} courseId @param {PageRequest} page */
+  async listSourceTests(courseId, page) {
+    const r = await this.deps.courseRepository.listSourceTests(courseId, page);
+    return toPage({ ...r, items: r.items.map(toSourceTest) }, page);
   }
 
   /** SRS-FUN-09. @param {string} courseId @param {PageRequest} page */

@@ -1,5 +1,5 @@
 // Зріз 7 «Моніторинг групи і теплова карта» ↔ docs/api/openapi.yaml: кожна операція тегу
-// Monitoring, крім результатів пробного тесту (зріз 8), — успіх і кожен оголошений код помилки
+// Monitoring, крім результатів пробного тесту (tests/contract/mockTests.test.js), — успіх і кожен оголошений код помилки
 // (набір перевірок — tests/helpers/slice.js). Логіку на реальних PostgreSQL і Redis перевіряє
 // tests/integration/monitoring.test.js, канал Socket.io — tests/integration/socket.test.js.
 import request from 'supertest';
@@ -111,7 +111,7 @@ const SLICE = {
 
 const { send, appWith, describeOperations } = contractSlice(SLICE);
 
-it('slice covers Monitoring operations except mock-test results (slice 8)', () => {
+it('slice covers Monitoring operations except mock-test results (mockTests.test.js)', () => {
   const monitoring = operations()
     .filter((o) => o.op.tags?.includes('Monitoring'))
     .map((o) => o.operationId);
