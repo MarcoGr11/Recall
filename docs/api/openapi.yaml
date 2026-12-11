@@ -1803,7 +1803,7 @@ paths:
       operationId: uploadLectureMaterial
       summary: Завантаження лекції PDF
       description: |-
-        Приймає PDF, перевіряє розмір, тип, сигнатуру, текстовий шар і обсяг до збереження. Тема іншого курсу → 404.
+        Приймає PDF, перевіряє розмір, тип, сигнатуру, текстовий шар і обсяг до збереження. Тема іншого курсу → 404; архівна тема → 422 invalid-reference (SRS-FUN-64).
 
         Ролі: owner, co_instructor.
       x-srs:
@@ -2248,7 +2248,7 @@ paths:
       operationId: listQuestions
       summary: Питання курсу
       description: |-
-        Повертає питання з фільтрами за статусом, темою і задачею генерації; за замовчуванням — чернетки.
+        Повертає питання з фільтрами за статусом, темою і задачею генерації; за замовчуванням — чернетки. Для чернетки duplicateOfId вказує на схоже питання тієї самої теми (SRS-FUN-78).
 
         Ролі: owner, co_instructor.
       x-srs:
@@ -2762,7 +2762,7 @@ paths:
       operationId: approveQuestion
       summary: Схвалення питання
       description: |-
-        Переводить чернетку в approved з фіксацією approved_by і approved_at.
+        Переводить чернетку в approved з фіксацією approved_by і approved_at. Питання не в статусі draft → 409 question-not-draft; розбіжність version → 409 version-conflict.
 
         Ролі: owner, co_instructor.
       x-srs:
@@ -2841,7 +2841,7 @@ paths:
       operationId: rejectQuestion
       summary: Відхилення питання
       description: |-
-        Переводить чернетку в rejected із причиною.
+        Переводить чернетку в rejected із причиною. Питання не в статусі draft → 409 question-not-draft; розбіжність version → 409 version-conflict.
 
         Ролі: owner, co_instructor.
       x-srs:
@@ -4211,6 +4211,15 @@ components:
                 status: 409
                 detail: Роль owner знімається лише передачею власності.
                 instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91/members/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a92
+                requestId: req-7f3a9c2e
+            questionNotDraft:
+              summary: Питання не є чернеткою
+              value:
+                type: /problems/question-not-draft
+                title: Питання не є чернеткою
+                status: 409
+                detail: Схвалити або відхилити можна лише питання зі статусом draft.
+                instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91/questions/0190f3a2-af4b-708d-ae5c-6f8a9b0c1d24/approval
                 requestId: req-7f3a9c2e
             reportAlreadyOpen:
               summary: Повідомлення вже відкрите
