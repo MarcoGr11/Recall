@@ -75,6 +75,53 @@ export class PgUserRepository extends PgRepository {
       .execute();
   }
 
+  /** @type {IUserRepository['ownsCourses']} */
+  async ownsCourses(id) {
+    const row = await this.tx
+      .executor()
+      .selectFrom('course_members as m')
+      .innerJoin('courses as c', 'c.id', 'm.course_id')
+      .where('m.user_id', '=', id)
+      .where('m.role', '=', 'owner')
+      .where('c.deleted_at', 'is', null)
+      .select('m.course_id')
+      .executeTakeFirst();
+    return row !== undefined;
+  }
+
+  /** @type {IUserRepository['pseudonymize']} */
+  async pseudonymize(id) {
+    const db = this.tx.executor();
+    await db
+      .deleteFrom('attempt_events')
+      .where('attempt_id', 'in', db.selectFrom('attempts').select('id').where('user_id', '=', id))
+      .execute();
+    for (const table of /** @type {const} */ ([
+      'review_states',
+      'mastery_confirmations',
+      'email_verification_tokens',
+      'password_reset_tokens',
+    ]))
+      await db.deleteFrom(table).where('user_id', '=', id).execute();
+    const members = await db
+      .deleteFrom('course_members')
+      .where('user_id', '=', id)
+      .returning('course_id')
+      .execute();
+    await db
+      .updateTable('users')
+      .set({
+        email: `deleted-${id}@invalid`,
+        display_name: 'Видалений користувач',
+        password_hash: '!', // не є PHC-рядком: вхід неможливий
+        deleted_at: new Date(),
+        updated_at: new Date(),
+      })
+      .where('id', '=', id)
+      .execute();
+    return members.map((m) => m.course_id);
+  }
+
   /** @param {string} id @param {string} termsVersion */
   async acceptTerms(id, termsVersion) {
     await this.tx

@@ -34,7 +34,7 @@ export const signToken = (claims = {}, options = {}) =>
  *   moderationService?: Record<string, Function>, attemptService?: Record<string, Function>,
  *   generationJobService?: Record<string, Function>, budgetGuard?: Record<string, Function>,
  *   testDeliveryService?: Record<string, Function>, masteryService?: Record<string, Function>,
- *   mockTestService?: Record<string, Function>,
+ *   mockTestService?: Record<string, Function>, privacyService?: Record<string, Function>,
  *   antiCheatEventService?: Record<string, Function>, dailyPlanPrioritizer?: Record<string, Function>,
  *   limiters?: import('../../src/inbound/http/middleware/rateLimiters.js').RateLimiters }} [options]
  */
@@ -51,6 +51,7 @@ export async function createTestApp({
   attemptService,
   testDeliveryService,
   mockTestService,
+  privacyService,
   masteryService,
   antiCheatEventService,
   dailyPlanPrioritizer,
@@ -69,6 +70,7 @@ export async function createTestApp({
     generation: { moderationService, generationJobService, budgetGuard },
     testing: { attemptService, testDeliveryService, mockTestService },
     scheduling: { dailyPlanPrioritizer },
+    privacy: { privacyService },
     platform: { healthService: { check: async () => health ?? { db: 'up', queue: 'up' } } },
     monitoring: { progressPublisher: { emit() {} }, masteryService, antiCheatEventService },
   });
