@@ -1999,7 +1999,7 @@ paths:
       operationId: createGenerationJob
       summary: Постановка задачі генерації
       description: |-
-        Записує GenerationJob (id — UUID, на нього вказує Location) і ставить задачу в чергу BullMQ з ідентифікатором задачі черги, що дорівнює серверному idempotency_key (SHA-256), і повертає 202 без очікування Claude API. Наявна незавершена задача з тим самим idempotency_key повертається без створення нової. Для lecture_test задається questionCount (5…20, за замовчуванням 10); regenerate: true ставить повторну генерацію з generation_no + 1 для додаткових питань з того самого матеріалу. Для mock_questions створюється ⌈N / 5⌉ задач-партій по 5 питань зразка (N — кількість питань структури), Location вказує на першу. Ліміт вартості перевіряється загалом і для курсу (0,5 USD на добу) → 429 budget-exceeded. lectureMaterialId або sourceTestId іншого курсу → 404; архівна тема матеріалу → 422.
+        Записує GenerationJob (id — UUID, на нього вказує Location) і ставить задачу в чергу BullMQ з ідентифікатором задачі черги, що дорівнює серверному idempotency_key (SHA-256), і повертає 202 без очікування Claude API. Наявна незавершена задача з тим самим idempotency_key повертається без створення нової. Для lecture_test задається questionCount (5…20, за замовчуванням 10); regenerate: true ставить повторну генерацію з generation_no + 1 для додаткових питань з того самого матеріалу. Для mock_questions створюється ⌈N / 5⌉ задач-партій по 5 питань зразка (N — кількість питань структури): тіло 202 містить в items усі задачі-партії з id і batchNo, Location вказує на першу; BudgetGuard резервує всі нові партії разом, нестача бюджету → 429 без жодної задачі. Ліміт вартості перевіряється загалом і для курсу (0,5 USD на добу) → 429 budget-exceeded. lectureMaterialId або sourceTestId іншого курсу → 404; архівна тема матеріалу → 422.
 
         Ролі: owner, co_instructor.
       x-srs:
@@ -3026,7 +3026,7 @@ paths:
       operationId: startAttempt
       summary: Початок спроби
       description: |-
-        Створює спробу в режимі daily_plan, practice або mock_test і видає питання без ознаки правильності з рандомізованим порядком. deadlineAt := startedAt + ліміт часу зразка (mock_test) або startedAt + min(2 хв × кількість питань, 60 хв) (daily_plan, practice). У режимі daily_plan план формується повторно на момент запиту. Наявна незавершена спроба того самого режиму з чинним лімітом часу → 409 attempt-in-progress з членом-розширенням attemptId; прострочена спроба попередньо завершується зі статусом expired; одночасні запити впорядковує унікальний частковий індекс attempts (user_id, mode) WHERE status = 'in_progress'. Порожній або вже виконаний сьогодні план daily_plan → 422 plan-empty з членом-розширенням reason (no-courses, no-questions, all-done). Спроба practice містить до 10 схвалених питань теми (спершу з неправильними відповідями студента), тема без доступних питань → 422 insufficient-question-pool; архівна тема → 422 invalid-reference. Питання зразка (source = source_test) до дати заходу включно не видаються в daily_plan і practice. Роль перевіряє TestDeliveryService: student у courseId з тіла (practice, mock_test), інакше 403; у режимі daily_plan користувач без ролі student у жодному курсі отримує 422 plan-empty з reason no-courses; topicId або controlEventId іншого курсу → 404.
+        Створює спробу в режимі daily_plan, practice або mock_test і видає питання без ознаки правильності з рандомізованим порядком. deadlineAt := startedAt + ліміт часу зразка (mock_test) або startedAt + min(2 хв × кількість питань, 60 хв) (daily_plan, practice). У режимі daily_plan план формується повторно на момент запиту. Наявна незавершена спроба того самого режиму з чинним лімітом часу → 409 attempt-in-progress з членом-розширенням attemptId; прострочена спроба попередньо завершується зі статусом expired; одночасні запити впорядковує унікальний частковий індекс attempts (user_id, mode) WHERE status = 'in_progress'. Порожній або вже виконаний сьогодні план daily_plan → 422 plan-empty з членом-розширенням reason (no-courses, no-questions, all-done). Спроба practice містить до 10 схвалених питань теми (спершу з неправильними відповідями студента), тема без доступних питань → 422 insufficient-question-pool; архівна тема → 422 invalid-reference. Питання зразка (source = source_test) до дати заходу включно не видаються в daily_plan і practice. Спроба mock_test містить питання опублікованого пробного тесту за структурою зразка (спершу ті, яких студент не отримував найдовше); пул, менший за структуру → 422 insufficient-question-pool; немає публікації → 404; після дати заходу → 422 mock-test-closed (у дату заходу спроба ще створюється). Роль перевіряють TestDeliveryService (practice) і MockTestService (mock_test): student у courseId з тіла, інакше 403; у режимі daily_plan користувач без ролі student у жодному курсі отримує 422 plan-empty з reason no-courses; topicId або controlEventId іншого курсу → 404.
 
         Ролі: student.
       x-srs:
@@ -4351,6 +4351,15 @@ components:
                 instance: /api/v1/courses/0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91
                 requestId: req-7f3a9c2e
                 reason: all-done
+            mockTestClosed:
+              summary: Пробний тест закрито
+              value:
+                type: /problems/mock-test-closed
+                title: Пробний тест закрито
+                status: 422
+                detail: Дата контрольного заходу минула; питання зразка доступні в практиці і плані на день.
+                instance: /api/v1/attempts
+                requestId: req-7f3a9c2e
             questionNotEditable:
               summary: Питання не можна змінити
               value:
