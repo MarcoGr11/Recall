@@ -14,7 +14,8 @@
     "db:migrate": "node --env-file-if-exists=../../.env src/composition/migrate.js",
     "db:seed": "node --env-file-if-exists=../../.env src/composition/seed.js",
     "db:reset": "node --env-file-if-exists=../../.env src/composition/reset.js",
-    "db:verify": "node --env-file-if-exists=../../.env scripts/verify-schema.js"
+    "db:verify": "node --env-file-if-exists=../../.env scripts/verify-schema.js",
+    "demo:monitor": "node scripts/watch-progress.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.17.0",

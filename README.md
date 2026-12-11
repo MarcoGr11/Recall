@@ -54,6 +54,10 @@ docker compose up --build
 | PostgreSQL | `localhost:5433` |
 | Redis | `localhost:6379` |
 
+Моніторинг групи наживо на запущеному стенді: `npm run demo:monitor` — teacher1 із seed входить у кімнату курсу «Бази даних (демо)» через Socket.io, student1 відповідає через REST.
+У консолі з'являються події `attempt.started`, `attempt.answered` і `attempt.finished`, тобто те, що бачить панель викладача.
+Скрипт використовує лише облікові записи seed і константу розробки JWT, яка діє, коли `JWT_SECRET` у `.env` порожній; у production Backend API її відхиляє.
+
 Перевірки (інтеграційні тести використовують PostgreSQL і Redis із запущеного `docker compose`):
 
 ```bash

@@ -27,7 +27,8 @@
     "db:migrate": "npm run db:migrate -w src/backend",
     "db:seed": "npm run db:seed -w src/backend",
     "db:reset": "npm run db:reset -w src/backend",
-    "db:verify": "npm run db:verify -w src/backend"
+    "db:verify": "npm run db:verify -w src/backend",
+    "demo:monitor": "npm run demo:monitor -w src/backend"
   },
   "lint-staged": {
     "*.{js,cjs,mjs}": [
