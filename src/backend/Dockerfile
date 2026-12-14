@@ -1,13 +1,13 @@
 # Один образ для Backend API, Generation Worker і одноразового сервісу migrate (§2.2.2).
 # Збірка з кореня репозиторію: docker build -f src/backend/Dockerfile .
-FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54 AS deps
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY src/backend/package.json src/backend/
 RUN npm ci --omit=dev --ignore-scripts -w src/backend --include-workspace-root=false \
   && npm cache clean --force
 
-FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
 ENV NODE_ENV=production
 # npm і corepack у runtime не потрібні (запуск — node); їх залежності — поверхня атаки (Trivy).
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
