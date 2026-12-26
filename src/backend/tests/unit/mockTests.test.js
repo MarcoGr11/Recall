@@ -4,6 +4,7 @@
 // (SRS-FUN-43), щодобове видалення подій (SRS-FUN-49).
 import { describe, expect, it, vi } from 'vitest';
 import { jaccard, jaccardFilter } from '../../src/core/domain/jaccard.js';
+import { addDays } from '../../src/core/domain/sm2.js';
 import { kyivToday } from '../../src/core/modules/courses/index.js';
 import {
   batchRange,
@@ -327,7 +328,7 @@ describe('StubLlmClient mock_questions', () => {
 // ---------- старт спроби, події, видалення подій ----------
 
 describe('MockTestService.start (SRS-FUN-36)', () => {
-  const day = (/** @type {number} */ d) => kyivToday(new Date(Date.now() + d * 86_400_000));
+  const day = (/** @type {number} */ d) => addDays(kyivToday(new Date()), d);
   /** @param {{ role?: string | null, eventDate?: string, published?: boolean }} [o] */
   const start = (o = {}) => {
     const core = createTestCore({

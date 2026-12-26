@@ -11,6 +11,7 @@ import { Worker } from 'bullmq';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCore } from '../../src/composition/createCore.js';
 import { createLogger } from '../../src/config/logger.js';
+import { addDays } from '../../src/core/domain/sm2.js';
 import { kyivToday } from '../../src/core/modules/courses/index.js';
 import { createApp } from '../../src/inbound/http/app.js';
 import {
@@ -40,7 +41,7 @@ import { makePdf } from '../helpers/pdf.js';
 
 const issuer = createTokenIssuer(TEST_ENV);
 const logger = createLogger({ name: 'test', level: 'silent' });
-const day = (/** @type {number} */ d) => kyivToday(new Date(Date.now() + d * 86_400_000));
+const day = (/** @type {number} */ d) => addDays(kyivToday(new Date()), d);
 
 /** @type {import('kysely').Kysely<any>} */ let db;
 /** @type {import('kysely').Kysely<any>} */ let appDb;
