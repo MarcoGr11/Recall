@@ -186,6 +186,27 @@ describe('immediate session revocation (BR-16, SRS-NFR-SEC-01)', () => {
     for (const s of sockets) await closed(s);
   });
 
+  it('refresh token reuse: access tokens and sockets of that session end, others continue', async () => {
+    const a = await login();
+    const b = await login(); // інший пристрій
+    const rotated = await post('/auth/refresh', { refreshToken: a.refreshToken });
+    expect(rotated.status).toBe(200);
+    const [socketA, socketB] = [
+      await socket(rotated.body.accessToken),
+      await socket(b.accessToken),
+    ];
+
+    const reuse = await post('/auth/refresh', { refreshToken: a.refreshToken });
+    expect(reuse.status).toBe(401);
+    expect(reuse.body.type).toBe('/problems/refresh-token-reused');
+
+    expect((await me(a.accessToken)).status).toBe(401);
+    expect((await me(rotated.body.accessToken)).status).toBe(401);
+    await closed(socketA);
+    expect((await me(b.accessToken)).status).toBe(200);
+    expect(socketB.socket.connected).toBe(true);
+  });
+
   it('account deletion: sockets are closed, handshake with the old token is refused', async () => {
     const a = await login();
     const s = await socket(a.accessToken);

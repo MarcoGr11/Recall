@@ -124,7 +124,8 @@ export class AuthService {
 
   /**
    * SRS-NFR-SEC-02: ротація під SELECT … FOR UPDATE; новий токен успадковує expires_at.
-   * Повторне використання анульованого токена відкликає сімейство (після COMMIT) → 401.
+   * Повторне використання анульованого токена відкликає сімейство → 401; після COMMIT access-токени
+   * цієї сесії і її з'єднання Socket.io перестають діяти.
    * @param {string} refreshToken
    */
   async refresh(refreshToken) {
@@ -143,7 +144,10 @@ export class AuthService {
           entityId: row.user_id,
           meta: { familyId: row.family_id },
         });
-        return { error: /** @type {const} */ ('refresh-token-reused') };
+        return {
+          error: /** @type {const} */ ('refresh-token-reused'),
+          reusedSession: row.family_id,
+        };
       }
       if (row.expires_at.getTime() <= Date.now())
         return { error: /** @type {const} */ ('unauthorized') };
@@ -153,6 +157,7 @@ export class AuthService {
       await tokens.markRotated(row.id, pair.refreshTokenId);
       return { pair };
     });
+    if (result.reusedSession) await this.#revokeSessionAccess(result.reusedSession);
     if (result.error) throw new DomainError(result.error);
     return /** @type {NonNullable<typeof result.pair>} */ (result.pair).body;
   }
@@ -169,8 +174,7 @@ export class AuthService {
     for (const sessionId of new Set([user.sessionId, familyId])) {
       if (!sessionId) continue;
       await tokens.revokeFamily(sessionId);
-      await this.#revocations().revokeSession(sessionId);
-      this.deps.courseRooms?.disconnectSession(sessionId);
+      await this.#revokeSessionAccess(sessionId);
     }
   }
 
@@ -281,6 +285,12 @@ export class AuthService {
   #revocations() {
     if (!this.deps.sessionRevocations) throw new Error('sessionRevocations is not configured');
     return this.deps.sessionRevocations;
+  }
+
+  /** Access-токени однієї сесії → 401, її з'єднання Socket.io розриваються. @param {string} sessionId */
+  async #revokeSessionAccess(sessionId) {
+    await this.#revocations().revokeSession(sessionId);
+    this.deps.courseRooms?.disconnectSession(sessionId);
   }
 
   /** @param {string} userId */
