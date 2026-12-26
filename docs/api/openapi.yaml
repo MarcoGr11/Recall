@@ -2680,7 +2680,7 @@ paths:
       operationId: updateQuestion
       summary: Редагування питання
       description: |-
-        Редагує чернетку з перевіркою версії (оптимістичне блокування). Для схваленого питання дозволено змінювати лише текстові поля (stem, explanation, тексти варіантів options[].text) без зміни типу, теми, кількості і правильності варіантів; version збільшується на 1, відповіді зберігаються. Інша зміна схваленого питання, а також редагування відхиленого або вилученого → 422 question-not-editable; нова тема чернетки іншого курсу або архівна → 422 invalid-reference.
+        Редагує чернетку з перевіркою версії (оптимістичне блокування). Для схваленого питання дозволено змінювати лише текстові поля (stem, explanation, тексти варіантів options[].text) без зміни типу, теми, кількості, порядку і правильності варіантів; version збільшується на 1, відповіді зберігаються. Перестановка варіантів або текст варіанта з коефіцієнтом Жаккара < 0,8 до попереднього → 422 question-not-editable з errors[].pointer /options/{індекс}/text. Інша зміна схваленого питання, а також редагування відхиленого або вилученого → 422 question-not-editable; нова тема чернетки іншого курсу або архівна → 422 invalid-reference.
 
         Ролі: owner, co_instructor.
       x-srs:
@@ -2920,7 +2920,7 @@ paths:
       operationId: retireQuestion
       summary: Вилучення схваленого питання
       description: |-
-        Переводить схвалене питання в статус retired з перевіркою версії: питання більше не видається в нових спробах. voidAnswers: true (питання було помилковим) позначає наявні відповіді voided — вони не враховуються в засвоєнні; ReviewState заднім числом не перераховується. Нове питання на заміну створюється POST /courses/{courseId}/questions з replacesQuestionId. Питання не в статусі approved → 422 question-not-editable.
+        Переводить схвалене питання в статус retired з перевіркою версії: питання більше не видається в нових спробах. voidAnswers: true (питання було помилковим) позначає voided відповіді на питання, зокрема надіслані пізніше у спробах, що тривають, — вони не враховуються в засвоєнні; без нього всі відповіді враховуються; ReviewState заднім числом не перераховується. Нове питання на заміну створюється POST /courses/{courseId}/questions з replacesQuestionId. Питання не в статусі approved → 422 question-not-editable.
 
         Ролі: owner, co_instructor.
       x-srs:
@@ -3153,8 +3153,6 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "426":
@@ -6792,7 +6790,7 @@ components:
         voidAnswers:
           type: boolean
           default: false
-          description: Позначити наявні відповіді voided — питання було помилковим (SRS-FUN-63).
+          description: Позначити відповіді voided, зокрема в спробах, що тривають, — питання було помилковим (SRS-FUN-63).
     QuestionReportReason:
       type: string
       enum:

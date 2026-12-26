@@ -67,12 +67,12 @@ export class AttemptService {
         optionIds,
         q.options.filter((o) => o.is_correct).map((o) => o.id),
       );
-      // Відповідь на вилучене під час спроби питання приймається як voided (AF-01F).
+      // Відповідь на вилучене під час спроби питання приймається; voided — лише за voidAnswers (AF-01F).
       await repo.upsertAnswer({
         attemptId: a.id,
         questionId,
         isCorrect: correct,
-        voided: q.status === 'retired',
+        voided: q.answers_voided,
         optionIds,
         answeredAt: now,
       });

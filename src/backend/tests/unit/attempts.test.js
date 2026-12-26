@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { mastery } from '../../src/core/domain/mastery.js';
 import { quality } from '../../src/core/domain/qualityScorer.js';
 import { addDays, nextReviewState } from '../../src/core/domain/sm2.js';
+import { sameSet } from '../../src/core/modules/testing/rules.js';
 
 const TODAY = '2026-12-08';
 
@@ -109,5 +110,18 @@ describe('mastery (SRS-FUN-46)', () => {
     const recent = [...Array(7).fill(true), ...Array(3).fill(false), ...Array(5).fill(true)];
     expect(mastery(recent)).toBe(0.7);
     expect(mastery([true, false])).toBe(0.5);
+  });
+});
+
+describe('sameSet (BR-02)', () => {
+  it.each([
+    [['a', 'b'], ['b', 'a'], true],
+    [['a', 'b'], ['a', 'a'], false],
+    [['a', 'a'], ['a', 'b'], false],
+    [['a', 'a', 'b'], ['a', 'b'], true],
+    [['a'], ['a', 'b'], false],
+    [[], [], true],
+  ])('%j and %j → %s', (a, b, equal) => {
+    expect(sameSet(a, b)).toBe(equal);
   });
 });

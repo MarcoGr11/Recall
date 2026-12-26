@@ -149,11 +149,16 @@ export class PgQuestionWriteRepository extends PgRepository {
   }
 
   /** @type {IQuestionWriteRepository['retire']} */
-  async retire(questionId) {
+  async retire(questionId, answersVoided) {
     await this.tx
       .executor()
       .updateTable('questions')
-      .set({ status: 'retired', version: sql`version + 1`, updated_at: new Date() })
+      .set({
+        status: 'retired',
+        answers_voided: answersVoided,
+        version: sql`version + 1`,
+        updated_at: new Date(),
+      })
       .where('id', '=', questionId)
       .execute();
   }

@@ -382,7 +382,7 @@
  * @property {string} course_id
  * @property {string} topic_id
  * @property {QuestionType} type
- * @property {QuestionStatus} status
+ * @property {boolean} answers_voided вилучене з voidAnswers (SRS-FUN-63)
  * @property {string} stem
  * @property {string | null} explanation
  * @property {number} position
@@ -555,7 +555,8 @@
  *   version := version + 1; options — заміна всіх варіантів чернетки
  * @property {(questionId: string, texts: string[]) => Promise<void>} updateOptionTexts
  *   тексти варіантів за position схваленого питання
- * @property {(questionId: string) => Promise<void>} retire status retired, version + 1
+ * @property {(questionId: string, answersVoided: boolean) => Promise<void>} retire status retired,
+ *   version + 1; answersVoided — і наступні відповіді в спробах, що тривають, стають voided
  * @property {(questionId: string) => Promise<number>} voidAnswers answers.voided := true
  * @property {(courseId: string, ids: string[]) => Promise<{ id: string, status: QuestionStatus,
  *   version: number }[]>} lockMany SELECT … FOR UPDATE питань курсу в порядку id

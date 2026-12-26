@@ -1,5 +1,6 @@
 // Правила питань модуля generation: правильні варіанти за типом (§2.7.1, SRS-FUN-56), межі
 // редагування схваленого питання (SRS-FUN-63), подання питання для owner і co_instructor.
+import { DUPLICATE_THRESHOLD, jaccard } from '../../domain/jaccard.js';
 
 /**
  * single — рівно один правильний варіант, multi — щонайменше один; інакше текст помилки.
@@ -28,6 +29,23 @@ export const isTextOnlyChange = (q, { topicId, type, options }) =>
   (options === undefined ||
     (options.length === q.options.length &&
       options.every((o, i) => o.isCorrect === q.options[i].is_correct)));
+
+/**
+ * Тексти варіантів схваленого питання (SRS-FUN-63, BR-07): перестановка або суттєва зміна
+ * (J до попереднього тексту цього варіанта < 0,8) може змінити правильну відповідь — така зміна
+ * лише через вилучення і нове питання.
+ * @param {{ text: string }[]} before @param {{ text: string }[]} after тієї самої довжини
+ */
+export const optionTextErrors = (before, after) =>
+  after.flatMap(({ text }, i) => {
+    if (text === before[i].text) return [];
+    const pointer = `/options/${i}/text`;
+    if (before.some((o) => o.text === text))
+      return [{ pointer, detail: 'Порядок варіантів схваленого питання не змінюється' }];
+    return jaccard(before[i].text, text) < DUPLICATE_THRESHOLD
+      ? [{ pointer, detail: 'Текст варіанта змінено суттєво: вилучіть питання і створіть нове' }]
+      : [];
+  });
 
 /**
  * @param {import('../../ports/index.js').QuestionRow} q

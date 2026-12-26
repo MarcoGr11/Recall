@@ -93,8 +93,6 @@ const SLICE = {
     fn: 'get',
     result: ATTEMPT,
     errors: { 404: ['not-found'] },
-    // 403 — роль student перевіряє сервіс; власна спроба належить студенту курсу.
-    reserved: [403],
   },
   submitAnswer: {
     method: 'post',

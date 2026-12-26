@@ -63,7 +63,12 @@ export class PgAttemptRepository extends PgRepository {
       .execute();
   }
 
-  /** Остання за started_at завершена спроба daily_plan (LastPlanAttempt, §2.8.2). @type {IAttemptRepository['findLastPlan']} */
+  /**
+   * Остання за started_at завершена спроба daily_plan (LastPlanAttempt, §2.8.2). Перервана
+   * (removal) не враховується (BR-08): лише вона має статус expired до deadline_at — за таймером
+   * або запізнілим запитом студента спроба стає expired після нього (§2.8.1, крок 7).
+   * @type {IAttemptRepository['findLastPlan']}
+   */
   findLastPlan(userId) {
     return this.tx
       .executor()
@@ -71,7 +76,12 @@ export class PgAttemptRepository extends PgRepository {
       .select(['id', 'started_at'])
       .where('user_id', '=', userId)
       .where('mode', '=', 'daily_plan')
-      .where('status', 'in', ['finished', 'expired'])
+      .where((eb) =>
+        eb.or([
+          eb('status', '=', 'finished'),
+          eb('status', '=', 'expired').and('finished_at', '>', eb.ref('deadline_at')),
+        ]),
+      )
       .orderBy('started_at', 'desc')
       .orderBy('id', 'desc')
       .executeTakeFirst();
@@ -162,7 +172,7 @@ export class PgAttemptRepository extends PgRepository {
           'q.course_id',
           'q.topic_id',
           'q.type',
-          'q.status',
+          'q.answers_voided',
           'q.stem',
           'q.explanation',
           'aq.position',
