@@ -9,6 +9,8 @@ RUN npm ci --omit=dev --ignore-scripts -w src/backend --include-workspace-root=f
 
 FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
 ENV NODE_ENV=production
+# Латки ОС поверх закріпленого digest: не чекати нового базового образу (§2.4, CVE-2026-124747).
+RUN apk upgrade --no-cache
 # npm і corepack у runtime не потрібні (запуск — node); їх залежності — поверхня атаки (Trivy).
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
   /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
