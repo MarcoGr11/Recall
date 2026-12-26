@@ -8,7 +8,6 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { UnrecoverableError, Worker } from 'bullmq';
-import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCore } from '../../src/composition/createCore.js';
 import { createLogger } from '../../src/config/logger.js';
@@ -34,6 +33,7 @@ import {
 } from '../../src/outbound/queue/bullmqJobQueue.js';
 import { LocalFileStorage } from '../../src/outbound/storage/localFileStorage.js';
 import { SESSION_ID, TEST_ENV } from '../helpers/app.js';
+import { request } from '../helpers/contract.js';
 import { fakeAdapters, TEST_CORE_CONFIG } from '../helpers/core.js';
 import { connect, freshSchema, TEST_REDIS_URL, truncateAll } from '../helpers/db.js';
 import { createUser } from '../helpers/factory.js';

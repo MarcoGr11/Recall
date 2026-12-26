@@ -5,7 +5,6 @@
 // maintenance, одна незавершена спроба, події антисписування, шлях видалення, прогрес
 // (SRS-FUN-13…17, SRS-FUN-19, SRS-FUN-37…39, SRS-FUN-46, SRS-FUN-54, SRS-FUN-59…62,
 // SRS-FUN-66, SRS-FUN-67, SRS-NFR-REL-01; VER-10, VER-11).
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCore } from '../../src/composition/createCore.js';
 import { createLogger } from '../../src/config/logger.js';
@@ -22,6 +21,7 @@ import { createRepositories } from '../../src/outbound/db/repositories/index.js'
 import { PgTransactionManager } from '../../src/outbound/db/transactionManager.js';
 import { createRedis } from '../../src/outbound/queue/bullmqJobQueue.js';
 import { SESSION_ID, TEST_ENV } from '../helpers/app.js';
+import { request } from '../helpers/contract.js';
 import { fakeAdapters, TEST_CORE_CONFIG } from '../helpers/core.js';
 import { connect, freshSchema, TEST_REDIS_URL, truncateAll } from '../helpers/db.js';
 import {

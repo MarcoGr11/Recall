@@ -3,7 +3,6 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { sql } from 'kysely';
 import pg from 'pg';
-import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/inbound/http/app.js';
 import { createLogger } from '../../src/config/logger.js';
@@ -13,6 +12,7 @@ import { createDb, DB_TIMEOUTS } from '../../src/outbound/db/kysely.js';
 import { PgTransactionManager } from '../../src/outbound/db/transactionManager.js';
 import { BullMqJobQueue, createRedis } from '../../src/outbound/queue/bullmqJobQueue.js';
 import { TEST_ENV } from '../helpers/app.js';
+import { request } from '../helpers/contract.js';
 import { createTestCore } from '../helpers/core.js';
 import { createUser, freshSchema, TEST_DB, TEST_REDIS_URL, truncateAll } from '../helpers/db.js';
 

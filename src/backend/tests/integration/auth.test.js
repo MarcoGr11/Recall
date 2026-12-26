@@ -1,7 +1,6 @@
 // Зріз 1 на справжніх PostgreSQL (роль recall_app, як Backend API) і Redis (лічильники лімітів):
 // повний HTTP-конвеєр → AuthService → Pg*Repository. Ротація і reuse detection, одноразовість
 // токенів, конкурентний refresh, відкликання сесій, події audit_log (VER-07, VER-08).
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCore } from '../../src/composition/createCore.js';
 import { createLogger } from '../../src/config/logger.js';
@@ -16,6 +15,7 @@ import { createRepositories } from '../../src/outbound/db/repositories/index.js'
 import { PgTransactionManager } from '../../src/outbound/db/transactionManager.js';
 import { createRedis } from '../../src/outbound/queue/bullmqJobQueue.js';
 import { TEST_ENV } from '../helpers/app.js';
+import { request } from '../helpers/contract.js';
 import { fakeAdapters, TEST_CORE_CONFIG } from '../helpers/core.js';
 import { connect, freshSchema, TEST_REDIS_URL, truncateAll } from '../helpers/db.js';
 

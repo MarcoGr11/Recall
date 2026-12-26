@@ -2,7 +2,6 @@
 // PostgreSQL, роль recall_app. Плани виконання — EXPLAIN ANALYZE тих самих запитів репозиторіїв.
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
-import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createCore } from '../../src/composition/createCore.js';
 import { createLogger } from '../../src/config/logger.js';
@@ -14,6 +13,7 @@ import { createRepositories } from '../../src/outbound/db/repositories/index.js'
 import { PgTransactionManager } from '../../src/outbound/db/transactionManager.js';
 import { createRedis } from '../../src/outbound/queue/bullmqJobQueue.js';
 import { signToken, TEST_ENV } from '../helpers/app.js';
+import { request } from '../helpers/contract.js';
 import { fakeAdapters, TEST_CORE_CONFIG } from '../helpers/core.js';
 import { connect, freshSchema, TEST_DB, TEST_REDIS_URL } from '../helpers/db.js';
 import { createAnswer, createAttempt } from '../helpers/factory.js';

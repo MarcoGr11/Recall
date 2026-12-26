@@ -4,7 +4,6 @@
 // вилучення з voided, резерв питань зразка, відсутність is_correct у читанні для студента
 // (SRS-FUN-07, SRS-FUN-08, SRS-FUN-12, SRS-FUN-14, SRS-FUN-36, SRS-FUN-56, SRS-FUN-63,
 // SRS-FUN-64, SRS-FUN-78).
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCore } from '../../src/composition/createCore.js';
 import { createLogger } from '../../src/config/logger.js';
@@ -19,6 +18,7 @@ import { createRepositories } from '../../src/outbound/db/repositories/index.js'
 import { PgTransactionManager } from '../../src/outbound/db/transactionManager.js';
 import { createRedis } from '../../src/outbound/queue/bullmqJobQueue.js';
 import { SESSION_ID, TEST_ENV } from '../helpers/app.js';
+import { request } from '../helpers/contract.js';
 import { fakeAdapters, TEST_CORE_CONFIG } from '../helpers/core.js';
 import { connect, freshSchema, TEST_REDIS_URL, truncateAll } from '../helpers/db.js';
 import {
