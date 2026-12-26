@@ -22,6 +22,7 @@
  * @typedef {object} IJobQueue
  * @property {(name: 'generation', data: Record<string, unknown>, options: EnqueueOptions) => Promise<void>} enqueue
  *   повторна постановка з тим самим jobId не створює нової задачі
+ * @property {(jobId: string) => Promise<boolean>} isFailed задача в dead-letter queue: повторів не буде
  * @property {() => Promise<void>} ping Перевірка доступності Redis (HealthService).
  */
 
@@ -91,7 +92,8 @@
 
 /**
  * @typedef {object} IPdfTextExtractor
- * @property {(path: string) => Promise<PdfText>} extract
+ * @property {(path: string, maxPages?: number) => Promise<PdfText>} extract
+ *   сторінок понад maxPages → text порожній, сторінки не розбираються
  */
 
 /**
@@ -660,7 +662,7 @@
  * @property {() => Promise<void>} lockBudget pg_advisory_xact_lock: постановки серіалізовано
  * @property {(courseId: string, since: Date) => Promise<{ dailyCost: number, dailyActive: number,
  *   courseCost: number, courseActive: number }>} budgetUsage
- *   cost — Σ cost_usd задач з created_at ≥ since; active — задачі в станах queued і processing
+ *   cost — Σ cost_usd задач з created_at ≥ since; active — незавершені задачі: queued, processing, failed
  * @property {(lectureMaterialId: string) => Promise<(GenerationJobRow & { live_questions: number })
  *   | undefined>} latestForMaterial
  *   задача з найбільшим generation_no; live_questions — її питання draft і approved
@@ -687,8 +689,11 @@
  *   costUsd: number }) => Promise<void>} addUsage накопичувальний облік виклику (SRS-NFR-COST-01)
  * @property {(lectureMaterialId: string, generationNo: number) => Promise<string[]>} previousStems
  *   формулювання draft і approved задач матеріалу з меншим generation_no, найновіші першими
- * @property {(before: Date, limit: number) => Promise<{ id: string, idempotency_key: Buffer }[]>} listStaleQueued
- *   задачі queued, створені раніше before (узгодження PostgreSQL і Redis, ADR-001)
+ * @property {(createdBefore: Date, startedBefore: Date, limit: number)
+ *   => Promise<{ id: string, idempotency_key: Buffer }[]>} listStale узгодження PostgreSQL і Redis
+ *   (ADR-001): queued, створені раніше createdBefore; processing і failed, розпочаті раніше startedBefore
+ * @property {(jobId: string, reason: string) => Promise<boolean>} killUnfinished
+ *   незавершена задача → dead; false — стан уже done або dead
  */
 
 /**

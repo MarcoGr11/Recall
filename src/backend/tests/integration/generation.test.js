@@ -4,10 +4,10 @@
 // затвердження; ідемпотентність, конкурентний BudgetGuard, dead letter (SRS-FUN-22…27,
 // SRS-FUN-29, SRS-FUN-52, SRS-FUN-64, SRS-FUN-73, SRS-NFR-ASYNC-03, SRS-NFR-COST-02,
 // SRS-NFR-REL-02). Справжній Claude API не викликається.
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Worker } from 'bullmq';
+import { UnrecoverableError, Worker } from 'bullmq';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCore } from '../../src/composition/createCore.js';
@@ -20,6 +20,7 @@ import {
 } from '../../src/inbound/http/middleware/jwtAuth.js';
 import { createRateLimiters } from '../../src/inbound/http/middleware/rateLimiters.js';
 import { createGenerationJobHandler } from '../../src/inbound/queue/generationJobHandler.js';
+import { createMaintenanceJobHandler } from '../../src/inbound/queue/maintenanceJobHandler.js';
 import { createRepositories } from '../../src/outbound/db/repositories/index.js';
 import { PgTransactionManager } from '../../src/outbound/db/transactionManager.js';
 import { RedisIdempotencyStore } from '../../src/outbound/idempotency/redisIdempotencyStore.js';
@@ -480,6 +481,103 @@ describe('retries and dead letter (SRS-NFR-ASYNC-03)', () => {
       .where('id', '=', job.id)
       .executeTakeFirstOrThrow();
     expect(row).toMatchObject({ tokens_in: 1000, tokens_out: 10 });
+  });
+});
+
+describe('budget reserve and reconciliation (BR-19, SRS-NFR-COST-02)', () => {
+  const HOUR_AGO = () => new Date(Date.now() - 3_600_000);
+  /** Задача в черзі без worker і її стан у PostgreSQL. @param {object} patch */
+  async function stuck(patch) {
+    const app = await api();
+    const s = await setup(app);
+    const res = await s.c.post(`/courses/${s.course}/generation-jobs`, {
+      type: 'lecture_test',
+      lectureMaterialId: s.material,
+    });
+    const id = res.body.items[0].id;
+    await db.updateTable('generation_jobs').set(patch).where('id', '=', id).execute();
+    const used = async () =>
+      (await s.c.get(`/courses/${s.course}/generation-budget`)).body.courseUsedUsd;
+    return { ...s, id, used };
+  }
+  const tick = () =>
+    createMaintenanceJobHandler({ core: core(workerDb), logger })(
+      /** @type {any} */ ({ id: '1', name: 'maintenance-minutely' }),
+    );
+  const state = (/** @type {string} */ id) =>
+    db
+      .selectFrom('generation_jobs')
+      .select(['status', 'error'])
+      .where('id', '=', id)
+      .executeTakeFirstOrThrow();
+
+  it('a job waiting for a retry (failed) keeps its reserve', async () => {
+    const s = await stuck({ status: 'failed', started_at: new Date() });
+    expect(await s.used()).toBe(0.024);
+  });
+
+  it('processing job exhausted in BullMQ → dead worker-lost, reserve released, author notified', async () => {
+    const s = await stuck({ status: 'processing', attempts_made: 1, started_at: HOUR_AGO() });
+    // Worker аварійно завершувався: BullMQ вичерпав спроби, а стан у PostgreSQL не змінився.
+    const crash = new Worker(
+      QUEUES.generation,
+      async () => Promise.reject(new UnrecoverableError('job stalled more than allowable limit')),
+      { connection: createRedis(TEST_REDIS_URL, () => {}) },
+    );
+    await vi.waitFor(async () =>
+      expect(await queue.generation.getJobCountByTypes('failed')).toBe(1),
+    );
+    await crash.close();
+    expect(await s.used()).toBe(0.024);
+
+    const result = await tick();
+    expect(await state(s.id)).toEqual({ status: 'dead', error: 'worker-lost' });
+    expect(await s.used()).toBe(0);
+    const [jobId] = /** @type {any} */ (result).deadGenerationJobs;
+    expect(await core(appDb).generation.generationJobService.findFinished(jobId)).toMatchObject({
+      requestedBy: s.owner,
+      job: { id: s.id, status: 'dead' },
+    });
+  });
+
+  it('processing job lost by Redis is queued again and completes', async () => {
+    const s = await stuck({ status: 'processing', attempts_made: 1, started_at: HOUR_AGO() });
+    await redis.flushdb();
+    expect(await tick()).toMatchObject({ requeuedJobs: 1, deadGenerationJobs: [] });
+    startWorker();
+    expect(await settled(s.c, s.course, s.id)).toMatchObject({ status: 'done', draftsCount: 10 });
+  });
+
+  it('a job in progress or present in the queue is left alone', async () => {
+    const fresh = await stuck({ status: 'processing', attempts_made: 1, started_at: new Date() });
+    expect(await tick()).toMatchObject({ requeuedJobs: 0, deadGenerationJobs: [] });
+    await db
+      .updateTable('generation_jobs')
+      .set({ started_at: HOUR_AGO() })
+      .where('id', '=', fresh.id)
+      .execute();
+    await tick();
+    expect(await state(fresh.id)).toEqual({ status: 'processing', error: null });
+    expect(await queue.generation.getJobCountByTypes('waiting')).toBe(1);
+  });
+});
+
+describe('PDF page limit (BR-23, SRS-FUN-51)', () => {
+  it('a document over the limit is rejected without extracting its text', async () => {
+    const path = join(filesDir, 'long.pdf');
+    await writeFile(path, makePdf(Array.from({ length: 61 }, (_, i) => `Page ${i + 1}`)));
+    expect(await pdf.extract(path, 60)).toEqual({ text: '', pageCount: 61 });
+    expect((await pdf.extract(path, 61)).text).toContain('Page 61');
+  });
+
+  it('upload of 61 pages → 422 pdf-too-long', async () => {
+    const { c, course, topic } = await setup(await api());
+    const res = await c.upload(
+      `/courses/${course}/topics/${topic}/lecture-materials`,
+      makePdf(Array.from({ length: 61 }, () => 'Page')),
+    );
+    expect(res.status).toBe(422);
+    expect(res.body.type).toBe('/problems/pdf-too-long');
   });
 });
 

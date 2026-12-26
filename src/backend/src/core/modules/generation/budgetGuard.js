@@ -1,5 +1,5 @@
 // BudgetGuard (табл. 2.11, SRS-NFR-COST-02): добовий ліміт і квота курсу за фактичною вартістю
-// задач доби UTC і резервом найгіршої вартості задач у станах queued і processing; перевірка —
+// задач доби UTC і резервом найгіршої вартості незавершених задач (queued, processing, failed); перевірка —
 // у транзакції під pg_advisory_xact_lock, що серіалізує одночасні постановки.
 import { BudgetExceededError } from '../../errors/index.js';
 import { utcDay } from './rules.js';

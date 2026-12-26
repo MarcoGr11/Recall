@@ -8,7 +8,7 @@ export function fakeAdapters(/** @type {Record<string, unknown>} */ overrides = 
   const repo = {};
   return /** @type {any} */ ({
     transactionManager: { run: async (/** @type {() => any} */ fn) => fn(), ping: async () => {} },
-    jobQueue: { enqueue: async () => {}, ping: async () => {} },
+    jobQueue: { enqueue: async () => {}, isFailed: async () => false, ping: async () => {} },
     logger: { warn() {}, error() {} },
     mailSender: {
       sent: /** @type {any[]} */ ([]),

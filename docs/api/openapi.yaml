@@ -5547,7 +5547,8 @@ components:
           maxLength: 1000
           nullable: true
           description: >-
-            Причина останнього збою (§2.8.3): budget-exceeded, source-empty, llm-rejected,
+            Причина останнього збою (§2.8.3): budget-exceeded, source-empty, source-unavailable
+            (збій читання файлу джерела), worker-lost (обробку втрачено), llm-rejected,
             rate-limited, llm-timeout, llm-unavailable, empty-or-truncated, invalid-json,
             all-variants-similar, db-unavailable, course-deleted (курс видалено, задача не
             виконується), topic-archived (тему матеріалу архівовано після постановки).
@@ -5622,7 +5623,7 @@ components:
           type: number
           minimum: 0
           multipleOf: 0.0001
-          description: Фактична вартість задач доби і резерв задач у станах queued і processing.
+          description: Фактична вартість задач доби і резерв незавершених задач (queued, processing, failed).
         courseLimitUsd:
           type: number
           minimum: 0

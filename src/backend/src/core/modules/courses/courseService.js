@@ -329,12 +329,12 @@ export class CourseService {
 
   /** Пошкоджений PDF або тайм-аут вилучення — текстовий шар недоступний (SRS-FUN-51). @param {string} path */
   async #readPdf(path) {
-    const pdf = await this.deps.pdfTextExtractor.extract(path).catch(() => null);
+    const pdf = await this.deps.pdfTextExtractor.extract(path, PDF_LIMITS.pages).catch(() => null);
+    if (pdf && pdf.pageCount > PDF_LIMITS.pages) throw new DomainError('pdf-too-long');
     const text = pdf?.text.trim() ?? '';
     if (!pdf || !text) throw new DomainError('pdf-no-text-layer');
     const textTokens = Math.ceil(text.length / 3);
-    if (pdf.pageCount > PDF_LIMITS.pages || textTokens > PDF_LIMITS.tokens)
-      throw new DomainError('pdf-too-long');
+    if (textTokens > PDF_LIMITS.tokens) throw new DomainError('pdf-too-long');
     return { pageCount: pdf.pageCount, textTokens };
   }
 

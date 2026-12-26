@@ -34,6 +34,8 @@ import { toGenerationJob, utcDay } from './rules.js';
 export const MAX_ATTEMPTS = 3;
 /** Записи queued, старші за 1 хв, повторно ставляться в чергу (ADR-001). */
 export const RECONCILE_AFTER_MS = 60_000;
+/** Записи processing і failed звіряються з чергою через 3 тайм-аути виклику LLM (BR-19). */
+export const STALLED_AFTER_MS = 3 * 60_000;
 
 const sha256 = (/** @type {string} */ s) => createHash('sha256').update(s).digest();
 
@@ -157,19 +159,32 @@ export class GenerationJobService {
 
   // ---------- Generation Worker ----------
 
-  /** Щохвилинне узгодження: записи queued, старші за 1 хв, — у чергу з тим самим jobId. */
-  async requeueStale(now = new Date()) {
-    const rows = await this.deps.generationJobRepository.listStaleQueued(
+  /**
+   * Щохвилинне узгодження незавершених записів з чергою (ADR-001, BR-19): черга вичерпала спроби,
+   * а стан не збережено (аварійне завершення worker, збій PostgreSQL) → dead `worker-lost`, резерв
+   * бюджету звільняється; інакше — постановка з тим самим jobId, що відновлює втрачену задачу і
+   * нічого не змінює для наявної.
+   * @returns {Promise<{ requeued: number, dead: string[] }>} dead — jobId для події автору
+   */
+  async reconcile(now = new Date()) {
+    const { generationJobRepository: repo, jobQueue } = this.deps;
+    const rows = await repo.listStale(
       new Date(now.getTime() - RECONCILE_AFTER_MS),
+      new Date(now.getTime() - STALLED_AFTER_MS),
       100,
     );
-    for (const r of rows)
-      await this.deps.jobQueue.enqueue(
-        'generation',
-        { generationJobId: r.id },
-        { jobId: r.idempotency_key.toString('hex') },
-      );
-    return rows.length;
+    const dead = [];
+    let requeued = 0;
+    for (const r of rows) {
+      const jobId = r.idempotency_key.toString('hex');
+      if (await jobQueue.isFailed(jobId)) {
+        if (await repo.killUnfinished(r.id, 'worker-lost')) dead.push(jobId);
+      } else {
+        await jobQueue.enqueue('generation', { generationJobId: r.id }, { jobId });
+        requeued += 1;
+      }
+    }
+    return { requeued, dead };
   }
 
   /**
@@ -360,13 +375,18 @@ export class GenerationJobService {
     if (u.dailyCost + est > dailyUsd || u.courseCost + est > courseDailyUsd)
       return this.#dead(g, 'budget-exceeded');
 
-    // Крок 4: текст джерела з File Storage; файл відсутній або без тексту → source-empty.
-    const text = await this.deps.pdfTextExtractor
-      .extract(this.deps.fileStorage.resolve(g.storage_key))
-      .then(
-        (r) => r.text.trim(),
-        () => '',
-      );
+    // Крок 4: текст джерела з File Storage; файл відсутній або без тексту → source-empty, збій
+    // читання чи розбору (EMFILE, тайм-аут потоку) — повторювана помилка (BR-21).
+    let text;
+    try {
+      const path = this.deps.fileStorage.resolve(g.storage_key);
+      text = (await this.deps.pdfTextExtractor.extract(path)).text.trim();
+    } catch (err) {
+      if (/** @type {any} */ (err)?.code !== 'ENOENT') {
+        this.deps.logger.warn({ err, generationJobId: g.id }, 'source text extraction failed');
+        return this.#retry(g, 'source-unavailable');
+      }
+    }
     if (!text) return this.#dead(g, 'source-empty');
 
     // Кроки 5–7: виклик LLM і класифікація помилки.

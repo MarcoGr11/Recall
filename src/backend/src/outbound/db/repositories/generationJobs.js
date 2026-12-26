@@ -53,11 +53,11 @@ export class PgGenerationJobRepository extends PgRepository {
     const { rows } = await sql`
       SELECT
         COALESCE(SUM(cost_usd) FILTER (WHERE created_at >= ${since}), 0) AS daily_cost,
-        COUNT(*) FILTER (WHERE status IN ('queued', 'processing')) AS daily_active,
+        COUNT(*) FILTER (WHERE status IN ('queued', 'processing', 'failed')) AS daily_active,
         COALESCE(SUM(cost_usd) FILTER (WHERE created_at >= ${since} AND course_id = ${courseId}), 0) AS course_cost,
-        COUNT(*) FILTER (WHERE status IN ('queued', 'processing') AND course_id = ${courseId}) AS course_active
+        COUNT(*) FILTER (WHERE status IN ('queued', 'processing', 'failed') AND course_id = ${courseId}) AS course_active
       FROM generation_jobs
-      WHERE created_at >= ${since} OR status IN ('queued', 'processing')`.execute(
+      WHERE created_at >= ${since} OR status IN ('queued', 'processing', 'failed')`.execute(
       this.tx.executor(),
     );
     const r = /** @type {any} */ (rows[0]);
@@ -254,16 +254,32 @@ export class PgGenerationJobRepository extends PgRepository {
     return rows.map((r) => r.stem);
   }
 
-  /** @type {IGenerationJobRepository['listStaleQueued']} */
-  listStaleQueued(before, limit) {
+  /** @type {IGenerationJobRepository['listStale']} */
+  listStale(createdBefore, startedBefore, limit) {
     return this.tx
       .executor()
       .selectFrom('generation_jobs')
       .select(['id', 'idempotency_key'])
-      .where('status', '=', 'queued')
-      .where('created_at', '<', before)
+      .where((eb) =>
+        eb.or([
+          eb('status', '=', 'queued').and('created_at', '<', createdBefore),
+          eb('status', 'in', ['processing', 'failed']).and('started_at', '<', startedBefore),
+        ]),
+      )
       .orderBy('created_at')
       .limit(limit)
       .execute();
+  }
+
+  /** @type {IGenerationJobRepository['killUnfinished']} */
+  async killUnfinished(jobId, reason) {
+    const r = await this.tx
+      .executor()
+      .updateTable('generation_jobs')
+      .set({ status: 'dead', error: reason, finished_at: sql`now()` })
+      .where('id', '=', jobId)
+      .where('status', 'not in', ['done', 'dead'])
+      .executeTakeFirst();
+    return r.numUpdatedRows > 0n;
   }
 }

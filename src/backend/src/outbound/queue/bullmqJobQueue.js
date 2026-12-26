@@ -61,6 +61,11 @@ export class BullMqJobQueue {
     );
   }
 
+  /** @type {import('../../core/ports/index.js').IJobQueue['isFailed']} */
+  async isFailed(jobId) {
+    return (await this.generation.getJobState(jobId)) === 'failed';
+  }
+
   /** Відповідь за ≤ 2 с, щоб healthcheck не зависав за недоступності Redis. */
   async ping() {
     let timer;

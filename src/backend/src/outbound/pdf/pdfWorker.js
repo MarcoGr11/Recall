@@ -8,7 +8,9 @@ const data = new Uint8Array(await readFile(workerData.path));
 const loadingTask = getDocument({ data, useSystemFonts: false, verbosity: 0 }); // без попереджень у журналі
 const doc = await loadingTask.promise;
 const pages = [];
-for (let i = 1; i <= doc.numPages; i += 1) {
+// Документ понад ліміт сторінок не розбирається: повертається лише їх кількість (BR-23).
+const toRead = doc.numPages > (workerData.maxPages ?? Infinity) ? 0 : doc.numPages;
+for (let i = 1; i <= toRead; i += 1) {
   const content = await (await doc.getPage(i)).getTextContent();
   pages.push(content.items.map((item) => ('str' in item ? item.str : '')).join(' '));
 }

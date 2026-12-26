@@ -1,7 +1,7 @@
 // MaintenanceJobHandler (Generation Worker, §2.3.2): щохвилини — завершення прострочених
-// спроб за §2.8.1 з причиною timer (SRS-FUN-15) і повторна постановка задач generation_jobs у
-// стані queued, старших за 1 хв (узгодження PostgreSQL і Redis, ADR-001); результат
-// expiredAttemptIds передає JobEventsListener у ProgressPublisher процесу Backend API.
+// спроб за §2.8.1 з причиною timer (SRS-FUN-15) і узгодження незавершених generation_jobs з
+// чергою (ADR-001, BR-19); результат expiredAttemptIds і deadGenerationJobs передає
+// JobEventsListener у ProgressPublisher процесу Backend API.
 // Щодоби о 03:00 (Europe/Kyiv) — видалення подій антисписування mock_test за строком
 // зберігання (SRS-FUN-49); агрегати спроб зберігаються.
 import { requestContext } from '../../config/logger.js';
@@ -14,7 +14,7 @@ export const SCHEDULES = /** @type {const} */ ({
 /**
  * @param {{ core: import('../../composition/createCore.js').Core, logger: import('pino').Logger }} deps
  * @returns {(job: import('bullmq').Job) => Promise<{ expiredAttemptIds: string[], requeuedJobs?: number,
- *   purgedEvents?: number }>}
+ *   deadGenerationJobs?: string[], purgedEvents?: number }>}
  */
 export const createMaintenanceJobHandler =
   ({ core, logger }) =>
@@ -29,7 +29,8 @@ export const createMaintenanceJobHandler =
       const expiredAttemptIds = await core.testing.attemptService.expireOverdue();
       if (expiredAttemptIds.length)
         logger.info({ count: expiredAttemptIds.length }, 'overdue attempts expired');
-      const requeuedJobs = await core.generation.generationJobService.requeueStale();
-      if (requeuedJobs) logger.info({ count: requeuedJobs }, 'queued generation jobs re-enqueued');
-      return { expiredAttemptIds, requeuedJobs };
+      const { requeued, dead } = await core.generation.generationJobService.reconcile();
+      if (requeued) logger.info({ count: requeued }, 'unfinished generation jobs re-enqueued');
+      if (dead.length) logger.warn({ count: dead.length }, 'lost generation jobs marked dead');
+      return { expiredAttemptIds, requeuedJobs: requeued, deadGenerationJobs: dead };
     });

@@ -162,6 +162,8 @@ services:
   worker:
     <<: *backend
     command: [node, src/composition/worker.js]
+    # Виклик Claude API триває до 60 с; типові 10 с обривають його, і задача виконується вдруге.
+    stop_grace_period: 75s
     environment:
       <<: *backend-env
       DATABASE_URL_FILE: /run/secrets/worker_database_url

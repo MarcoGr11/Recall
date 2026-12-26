@@ -155,7 +155,7 @@ const LLM_OK = {
 
 /**
  * @param {{ status?: string, attempts?: number, llm?: () => Promise<any>, text?: string,
- *   usage?: object, generationNo?: number, failUpdate?: boolean }} [o]
+ *   usage?: object, generationNo?: number, failUpdate?: boolean, pdfError?: Error }} [o]
  */
 function worker(o = {}) {
   const updates = /** @type {any[]} */ ([]);
@@ -178,7 +178,12 @@ function worker(o = {}) {
   const core = createTestCore({
     llmClient: llm,
     logger,
-    pdfTextExtractor: { extract: async () => ({ text: o.text ?? 'Текст лекції', pageCount: 1 }) },
+    pdfTextExtractor: {
+      extract: async () => {
+        if (o.pdfError) throw o.pdfError;
+        return { text: o.text ?? 'Текст лекції', pageCount: 1 };
+      },
+    },
     questionWriteRepository: { insertDrafts: async (/** @type {any} */ d) => drafts.push(d) },
     generationJobRepository: {
       lockForProcessing: async () => row,
@@ -305,6 +310,28 @@ describe('GenerationJobService.process (§2.8.3)', () => {
     const w = worker({ text: '  ' });
     expect(await w.run()).toEqual({ outcome: 'dead', reason: 'source-empty' });
     expect(w.llm.generate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['EMFILE', Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' })],
+    ['worker timeout', new Error('PDF text extraction timed out')],
+  ])('BR-21: %s while reading the source → retry, not source-empty', async (_n, pdfError) => {
+    const w = worker({ pdfError });
+    expect(await w.run()).toEqual({
+      outcome: 'retry',
+      reason: 'source-unavailable',
+      delayMs: 5000,
+    });
+    expect(w.llm.generate).not.toHaveBeenCalled();
+    expect(await worker({ pdfError, attempts: 2 }).run()).toEqual({
+      outcome: 'dead',
+      reason: 'source-unavailable',
+    });
+  });
+
+  it('BR-21: missing source file → dead source-empty at once', async () => {
+    const pdfError = Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    expect(await worker({ pdfError }).run()).toEqual({ outcome: 'dead', reason: 'source-empty' });
   });
 
   it('budget reached at runtime → dead budget-exceeded before the call', async () => {
