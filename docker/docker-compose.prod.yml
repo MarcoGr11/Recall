@@ -56,7 +56,10 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     tmpfs: [/tmp]
-    networks: [edge]
+    # Стала адреса: лише від неї API приймає X-Forwarded-For (TRUST_PROXY, §2.4).
+    networks:
+      edge:
+        ipv4_address: 10.77.0.10
     depends_on:
       api:
         condition: service_healthy
@@ -140,6 +143,7 @@ services:
       JWT_SECRET_FILE: /run/secrets/jwt_secret
       MIN_APP_VERSION: ${MIN_APP_VERSION:?}
       PUBLIC_BASE_URL: https://${RECALL_DOMAIN:?}
+      TRUST_PROXY: 10.77.0.10
       UV_THREADPOOL_SIZE: 4
     secrets: [app_database_url, jwt_secret, redis_url, smtp_password]
     volumes:
@@ -210,7 +214,12 @@ services:
         limits: { cpus: '0.5', memory: 256M, pids: 100 }
 
 networks:
+  # Динамічні адреси — з верхньої половини, щоб не зайняти адресу Caddy.
   edge:
+    ipam:
+      config:
+        - subnet: 10.77.0.0/24
+          ip_range: 10.77.0.128/25
   internal:
     internal: true
 

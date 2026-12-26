@@ -114,7 +114,12 @@ function setup(/** @type {Record<string, any>} */ user = {}) {
       acceptTerms: vi.fn(async (_id, v) => void (row.terms_version = v)),
       markEmailVerified: vi.fn(),
     },
-    emailTokenRepository: { replace: vi.fn(), findForUpdate: vi.fn(), markUsed: vi.fn() },
+    emailTokenRepository: {
+      insert: vi.fn(),
+      deleteUnused: vi.fn(),
+      findForUpdate: vi.fn(),
+      markUsed: vi.fn(),
+    },
     refreshTokenRepository: {
       insert: vi.fn(async () => 'rt1'),
       findForUpdate: vi.fn(),
@@ -158,7 +163,7 @@ describe('AuthService.register (SRS-FUN-01, SRS-FUN-82)', () => {
     await flushMail();
     expect(mails[0].subject).toBe('Recall: підтвердження пошти');
     expect(mails[0].text).toMatch(/https:\/\/recall\.local\/verify-email#token=[\w-]{43}\n/);
-    expect(deps.emailTokenRepository.replace).toHaveBeenCalledWith(
+    expect(deps.emailTokenRepository.insert).toHaveBeenCalledWith(
       'verification',
       expect.objectContaining({ userId: 'new-id' }),
     );

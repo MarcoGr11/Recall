@@ -33,6 +33,8 @@ export class AuthService {
    * @param {import('../../ports/index.js').IAuditLogRepository} deps.auditLogRepository
    * @param {import('../../ports/index.js').ILogger} deps.logger
    * @param {import('../../ports/index.js').IAccessTokenIssuer} [deps.accessTokenIssuer]
+   * @param {import('../../ports/index.js').ISessionRevocations} [deps.sessionRevocations]
+   * @param {import('../../ports/index.js').ICourseRooms} [deps.courseRooms]
    * @param {string[]} deps.allowedEmailDomains
    * @param {string} [deps.publicBaseUrl] база посилань у листах (https://{host})
    */
@@ -68,7 +70,8 @@ export class AuthService {
           text: `Для цієї адреси вже є обліковий запис Recall, але пошту ще не підтверджено.\nПідтвердьте її за посиланням (діє 24 год):\n${this.#link('verify-email', link)}\n\n${IGNORE}`,
         };
       }
-      const link = await this.#emailToken('reset', existing.id, RESET_TTL);
+      // Реєстрацію може надіслати будь-хто, тому видані раніше посилання власника діють (BR-18).
+      const link = await this.#emailToken('reset', existing.id, RESET_TTL, { keepPrevious: true });
       return {
         to: email,
         subject: 'Recall: обліковий запис уже існує',
@@ -155,14 +158,38 @@ export class AuthService {
   }
 
   /**
-   * SRS-FUN-53: відкликає сімейство поточної сесії. Чужий або невідомий токен — теж 204
-   * (вихід ідемпотентний, рішення автора 07.12.2026).
-   * @param {string} userId @param {string} refreshToken
+   * SRS-FUN-53: завершує поточну сесію (claim sid) і сесію переданого refresh-токена: сімейство
+   * відкликається, access-токен і з'єднання Socket.io перестають діяти одразу; інші сесії
+   * користувача тривають. Чужий або невідомий refresh-токен — теж 204 (рішення автора 07.12.2026).
+   * @param {{ id: string, sessionId: string }} user @param {string} refreshToken
    */
-  async logout(userId, refreshToken) {
+  async logout(user, refreshToken) {
     const tokens = this.deps.refreshTokenRepository;
-    const familyId = await tokens.findFamily(userId, sha256(refreshToken));
-    if (familyId) await tokens.revokeFamily(familyId);
+    const familyId = await tokens.findFamily(user.id, sha256(refreshToken));
+    for (const sessionId of new Set([user.sessionId, familyId])) {
+      if (!sessionId) continue;
+      await tokens.revokeFamily(sessionId);
+      await this.#revocations().revokeSession(sessionId);
+      this.deps.courseRooms?.disconnectSession(sessionId);
+    }
+  }
+
+  /**
+   * Анулювання всіх сесій користувача після COMMIT зміни пароля або видалення облікового запису:
+   * access-токени, видані до цього моменту, → 401, з'єднання Socket.io розриваються.
+   * @param {string} userId
+   */
+  async revokeAccess(userId) {
+    await this.#revocations().revokeUser(userId);
+    this.deps.courseRooms?.disconnectUser(userId);
+  }
+
+  /**
+   * Access-токен анульованої сесії → 401 unauthorized (SRS-NFR-SEC-01).
+   * @param {Pick<import('../../ports/index.js').TokenUser, 'id' | 'sessionId' | 'iat'>} user
+   */
+  async assertSessionActive(user) {
+    if (await this.#revocations().isRevoked(user)) throw new DomainError('unauthorized');
   }
 
   /**
@@ -185,11 +212,12 @@ export class AuthService {
 
   /**
    * SRS-FUN-55, UC-03 крок 3: в одній транзакції — токен, новий хеш, used_at, відкликання всіх
-   * refresh-токенів користувача, запис password_reset в audit_log.
+   * refresh-токенів користувача, запис password_reset в audit_log. Після COMMIT анулюються
+   * видані access-токени.
    * @param {{ token: string, newPassword: string }} input
    */
   async confirmPasswordReset({ token, newPassword }) {
-    await this.deps.transactionManager.run(async () => {
+    const userId = await this.deps.transactionManager.run(async () => {
       const row = await this.#consume('reset', token);
       if (isCommonPassword(newPassword)) throw new DomainError('password-too-common');
       await this.deps.userRepository.setPasswordHash(row.user_id, await hashPassword(newPassword));
@@ -200,7 +228,11 @@ export class AuthService {
         entity: 'user',
         entityId: row.user_id,
       });
+      // Інші невикористані посилання (BR-18) не повинні змінити щойно встановлений пароль.
+      await this.deps.emailTokenRepository.deleteUnused('reset', row.user_id);
+      return row.user_id;
     });
+    await this.revokeAccess(userId);
   }
 
   /** GET /me. Видалений обліковий запис → 401 (§2.4). @param {string} userId */
@@ -246,6 +278,11 @@ export class AuthService {
 
   // ---------- внутрішні кроки ----------
 
+  #revocations() {
+    if (!this.deps.sessionRevocations) throw new Error('sessionRevocations is not configured');
+    return this.deps.sessionRevocations;
+  }
+
   /** @param {string} userId */
   async #currentUser(userId) {
     const user = await this.deps.userRepository.findById(userId);
@@ -268,7 +305,7 @@ export class AuthService {
       refreshTokenId,
       body: {
         tokenType: /** @type {const} */ ('Bearer'),
-        accessToken: issuer.issue(userId),
+        accessToken: issuer.issue(userId, familyId),
         expiresIn: 900,
         refreshToken: token,
         refreshExpiresIn: 2592000,
@@ -277,12 +314,14 @@ export class AuthService {
   }
 
   /**
-   * Новий одноразовий токен; попередні невикористані того самого виду анулюються.
+   * Новий одноразовий токен; попередні невикористані того самого виду анулюються, крім keepPrevious.
    * @param {import('../../ports/index.js').EmailTokenKind} kind @param {string} userId @param {number} ttl
+   * @param {{ keepPrevious?: boolean }} [options]
    */
-  async #emailToken(kind, userId, ttl) {
+  async #emailToken(kind, userId, ttl, { keepPrevious = false } = {}) {
     const { token, hash } = newToken();
-    await this.deps.emailTokenRepository.replace(kind, {
+    if (!keepPrevious) await this.deps.emailTokenRepository.deleteUnused(kind, userId);
+    await this.deps.emailTokenRepository.insert(kind, {
       userId,
       tokenHash: hash,
       expiresAt: new Date(Date.now() + ttl),

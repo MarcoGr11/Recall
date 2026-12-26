@@ -34,6 +34,7 @@ function setup({ owns = false, reauth = async () => {} } = {}) {
         ownsCourses: step('ownsCourses', owns),
         pseudonymize: step('pseudonymize', ['c1', 'c2']),
       },
+      revokeAccess: step('revokeAccess'),
       expireAttempts: step('expireAttempts'),
       refreshTokenRepository: { revokeAllForUser: step('revokeTokens') },
       auditLogRepository: {
@@ -62,6 +63,7 @@ describe('PrivacyService.deleteAccount (SRS-FUN-48)', () => {
       'pseudonymize',
       'audit:delete:user',
       'commit',
+      'revokeAccess',
       `leave:c1:${U}`,
       `leave:c2:${U}`,
     ]);

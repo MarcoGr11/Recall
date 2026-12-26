@@ -271,7 +271,7 @@ describe('refresh rotation and reuse detection (SRS-NFR-SEC-02)', () => {
     expect((await post('/auth/refresh', { refreshToken: b.refreshToken })).status).toBe(200);
     const unknown = await api()
       .post('/api/v1/auth/logout')
-      .set(bearer(a.accessToken))
+      .set(bearer(b.accessToken))
       .send({ refreshToken: 'A'.repeat(43) });
     expect(unknown.status).toBe(204);
   });
@@ -327,6 +327,23 @@ describe('password reset (SRS-FUN-55, UC-03)', () => {
       (await post('/auth/password-reset/confirm', { token: fresh, newPassword: NEW_PASSWORD }))
         .status,
     ).toBe(400);
+  });
+
+  it('repeated registration keeps earlier reset links; a used link cancels the others (BR-18)', async () => {
+    await registerAndVerify();
+    await post('/auth/password-reset/request', { email: EMAIL });
+    const own = await mailToken(2, 'reset-password');
+    await post('/auth/register', {
+      email: EMAIL,
+      password: 'Stranger#pass-55',
+      displayName: 'Хтось',
+      termsVersion: TERMS_VERSION,
+    });
+    const fromRegistration = await mailToken(3, 'reset-password');
+    const confirm = (/** @type {string} */ token) =>
+      post('/auth/password-reset/confirm', { token, newPassword: NEW_PASSWORD });
+    expect((await confirm(own)).status).toBe(204);
+    expect((await confirm(fromRegistration)).body.type).toBe('/problems/invalid-token');
   });
 
   it('concurrent confirms with one token: exactly one succeeds (EF-03B)', async () => {

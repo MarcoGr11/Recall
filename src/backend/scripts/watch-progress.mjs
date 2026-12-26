@@ -3,6 +3,7 @@
 // практику, відповідає і завершує спробу — у консолі з'являються події attempt.started,
 // attempt.answered, attempt.finished. Лише облікові записи seed і константа розробки
 // DEV_JWT_SECRET (діє за порожнього JWT_SECRET; production її відхиляє). npm run demo:monitor
+import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import pg from 'pg';
 import { io } from 'socket.io-client';
@@ -26,7 +27,7 @@ await db.end();
 
 /** Access-токен dev-стенда (ті самі параметри, що в createTokenIssuer). @param {string} sub */
 const token = (sub) =>
-  jwt.sign({}, DEV_JWT_SECRET, {
+  jwt.sign({ sid: randomUUID() }, DEV_JWT_SECRET, {
     algorithm: 'HS256',
     subject: sub,
     expiresIn: '15m',

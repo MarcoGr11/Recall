@@ -104,7 +104,7 @@ export default [
     skipTerms: true,
     schema: { body: RefreshRequest },
     handler: (core) => async (req, res) => {
-      await auth(core).logout(userId(req), req.body.refreshToken);
+      await auth(core).logout(/** @type {any} */ (req).user, req.body.refreshToken);
       res.status(204).end();
     },
   },

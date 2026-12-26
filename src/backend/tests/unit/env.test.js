@@ -25,7 +25,13 @@ describe('loadEnv', () => {
     expect(loadEnv('api', { ...API, PUBLIC_BASE_URL: 'https://r.example/' }).PUBLIC_BASE_URL).toBe(
       'https://r.example',
     );
-    const prod = { ...API, NODE_ENV: 'production', MAIL_TRANSPORT: 'smtp', SMTP_HOST: 'h' };
+    const prod = {
+      ...API,
+      NODE_ENV: 'production',
+      MAIL_TRANSPORT: 'smtp',
+      SMTP_HOST: 'h',
+      TRUST_PROXY: '10.77.0.10',
+    };
     expect(() => loadEnv('api', prod)).toThrow(/PUBLIC_BASE_URL/);
     expect(() => loadEnv('api', { ...prod, PUBLIC_BASE_URL: 'http://r.example' })).toThrow(
       /PUBLIC_BASE_URL/,
@@ -33,6 +39,32 @@ describe('loadEnv', () => {
     expect(loadEnv('api', { ...prod, PUBLIC_BASE_URL: 'https://r.example' }).PUBLIC_BASE_URL).toBe(
       'https://r.example',
     );
+  });
+
+  it('TRUST_PROXY: nobody in development, required in production, only addresses (BR-17)', () => {
+    expect(loadEnv('api', API).TRUST_PROXY).toBeUndefined();
+    expect(loadEnv('api', { ...API, TRUST_PROXY: '10.0.0.2, fd00::/8' }).TRUST_PROXY).toEqual([
+      '10.0.0.2',
+      'fd00::/8',
+    ]);
+    for (const bad of [
+      '1',
+      'true',
+      'caddy',
+      '0.0.0.0/0',
+      '10.0.0.0/33',
+      '10.0.0.0/8/8',
+      '10.0.0.0/',
+    ])
+      expect(() => loadEnv('api', { ...API, TRUST_PROXY: bad }), bad).toThrow(/TRUST_PROXY/);
+    const prod = {
+      ...API,
+      NODE_ENV: 'production',
+      MAIL_TRANSPORT: 'smtp',
+      SMTP_HOST: 'h',
+      PUBLIC_BASE_URL: 'https://r.example',
+    };
+    expect(() => loadEnv('api', prod)).toThrow(/TRUST_PROXY/);
   });
 
   it.each([

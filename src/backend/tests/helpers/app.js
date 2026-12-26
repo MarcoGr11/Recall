@@ -13,11 +13,12 @@ export const TEST_ENV = Object.freeze({
 });
 
 export const USER_ID = '0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a91';
+export const SESSION_ID = '0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a93';
 export const COURSE_ID = '0190f3a2-7c1e-7d4a-9b2f-3c5d6e7f8a92';
 
 /** @param {Record<string, unknown>} [claims] @param {jwt.SignOptions} [options] */
 export const signToken = (claims = {}, options = {}) =>
-  jwt.sign({ sub: USER_ID, ...claims }, TEST_ENV.JWT_SECRET, {
+  jwt.sign({ sub: USER_ID, sid: SESSION_ID, ...claims }, TEST_ENV.JWT_SECRET, {
     algorithm: 'HS256',
     expiresIn: '15m',
     issuer: TEST_ENV.JWT_ISSUER,
@@ -61,7 +62,23 @@ export async function createTestApp({
   routes,
 } = {}) {
   const core = /** @type {any} */ ({
-    identity: { authService: { assertTermsAccepted: terms ?? (async () => {}), ...authService } },
+    identity: {
+      authService: {
+        assertSessionActive: async () => {},
+        assertTermsAccepted: terms ?? (async () => {}),
+        getProfile: async () => ({
+          id: USER_ID,
+          email: 'user@chnu.edu.ua',
+          displayName: 'Користувач',
+          emailVerified: true,
+          termsVersion: '2026-11',
+          termsAcceptedAt: '2026-11-24T09:15:00.000Z',
+          currentTermsVersion: '2026-11',
+          createdAt: '2026-11-24T09:15:00.000Z',
+        }),
+        ...authService,
+      },
+    },
     courses: {
       accessPolicyService: { roleInCourse: roleInCourse ?? (async () => role) },
       courseService,
@@ -80,6 +97,7 @@ export async function createTestApp({
     verifyToken: createTokenVerifier(/** @type {any} */ (TEST_ENV)),
     limiters: limiters ?? createRateLimiters(null),
     minAppVersion,
+    trustProxy: ['127.0.0.1', '::1'], // supertest — у ролі Reverse Proxy
     routes,
   });
 }

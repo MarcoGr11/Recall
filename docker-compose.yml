@@ -99,6 +99,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:-}
       MIN_APP_VERSION: ${MIN_APP_VERSION:-0.0.0}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      # Порожній — X-Forwarded-For ігнорується: Reverse Proxy у розробці немає.
+      TRUST_PROXY: ${TRUST_PROXY:-}
       UV_THREADPOOL_SIZE: 4
     ports:
       - 127.0.0.1:3000:3000

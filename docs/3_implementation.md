@@ -29,6 +29,7 @@
 | Сервіси | postgres, redis, mailpit, migrate, api, worker | caddy, postgres, redis, migrate, api, worker, backup |
 | Опубліковані порти | лише 127.0.0.1: 3000, 5433, 6379, 8025 | лише 443 (Caddy, TLS 1.2+, ACME TLS-ALPN-01) |
 | Автентифікація PostgreSQL | trust, ролі без паролів | SCRAM-SHA-256, паролі — Docker secrets |
+| Адреса клієнта (`TRUST_PROXY`) | порожня: `X-Forwarded-For` ігнорується | стала адреса Caddy в мережі `edge` |
 | Пошта | Mailpit, STARTTLS із самопідписаним сертифікатом | SMTP-провайдер, `requireTLS` |
 | Claude API | заглушка StubLlmClient | AnthropicLlmClient з BudgetGuard |
 | Захист контейнерів | — | `read_only`, `cap_drop: ALL`, `no-new-privileges`, ліміти CPU, пам'яті і процесів, образи за digest |
@@ -46,8 +47,8 @@
 | Шар | Компонент | Що реалізовано |
 | --- | --- | --- |
 | Inbound | AuthController (`routes/auth.js`) | Схеми zod `.strict()` за контрактом, довжина пароля в символах після NFKC, відповіді 200, 202, 204 і вихідні DTO |
-| Inbound | IpRateLimiter | Ліміти за поштовою адресою (ключ — SHA-256 адреси) і невдалих входів (рахуються лише відповіді 401) |
-| Inbound | JwtAuthMiddleware | Видача access-токена `createTokenIssuer` з тими самими секретом, `kid`, `iss` і `aud`, що й перевірка |
+| Inbound | IpRateLimiter | Ліміти за поштовою адресою (ключ — SHA-256 адреси) і невдалих входів (рахуються лише відповіді 401), спільні з повторною автентифікацією (403 `reauthentication-failed`) |
+| Inbound | JwtAuthMiddleware | Видача access-токена `createTokenIssuer` з тими самими секретом, `kid`, `iss` і `aud`, що й перевірка; claim `sid` і перевірка міток анульованих сесій |
 | Core | AuthService, `passwords.js` | Реєстрація без розкриття існування адреси, одноразові токени, ротація refresh-токенів з reuse detection, Argon2id `node:crypto` із семафором 4/50, перелік поширених паролів, умови використання |
 | Outbound | PgUserRepository, PgRefreshTokenRepository, PgEmailTokenRepository, PgAuditLogRepository | Явний перелік полів, `SELECT … FOR UPDATE` для токенів, `ON CONFLICT DO NOTHING` для реєстрації, лише користувачі з `deleted_at IS NULL` |
 
@@ -72,7 +73,7 @@
 | Inbound | CourseController (`routes/course.js`) | Схеми zod `.strict()` за контрактом, пагінація `page` і `limit`, `Location` створеного курсу |
 | Inbound | CourseRoleGuard | Не учасник курсу → 403, курс не існує або видалений → 404 |
 | Inbound | UserRateLimiter | Невдалі приєднання за кодом (422): 10/год на користувача і 50/год на IP |
-| Inbound | `socket/courseRooms.js` | Порт ICourseRooms: після видалення курсу і виключення учасника з'єднання залишають кімнату курсу |
+| Inbound | `socket/courseRooms.js` | Порт ICourseRooms: після видалення курсу і виключення учасника з'єднання залишають кімнату курсу, після анулювання сесій — розриваються |
 | Core | CourseService, InvitationService, AccessPolicyService, ContentAuditLog | Один owner на курс, 409 для виходу і виключення owner, передача власності після повторної автентифікації, коди запрошення (8 символів, строк дії, одноразовий код co_instructor), завершеність курсу за датою Europe/Kyiv, журнал дій |
 | Outbound | PgCourseRepository, PgAttemptRepository | Блокування рядка курсу і коду (`SELECT … FOR UPDATE`), читання лише невидалених курсів, переведення незавершених спроб з питаннями курсу в expired |
 

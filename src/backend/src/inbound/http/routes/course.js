@@ -109,6 +109,7 @@ export default [
     path: '/courses/:courseId/ownership-transfer',
     operationId: 'transferOwnership',
     access: requireCourseRole('owner'),
+    reauthenticates: true,
     schema: {
       body: z.object({ newOwnerId: z.uuid(), password: z.string().min(1).max(128) }).strict(),
     },

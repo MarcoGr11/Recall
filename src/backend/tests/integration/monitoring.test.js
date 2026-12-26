@@ -18,7 +18,7 @@ import { createRateLimiters } from '../../src/inbound/http/middleware/rateLimite
 import { createRepositories } from '../../src/outbound/db/repositories/index.js';
 import { PgTransactionManager } from '../../src/outbound/db/transactionManager.js';
 import { createRedis } from '../../src/outbound/queue/bullmqJobQueue.js';
-import { TEST_ENV } from '../helpers/app.js';
+import { SESSION_ID, TEST_ENV } from '../helpers/app.js';
 import { fakeAdapters, TEST_CORE_CONFIG } from '../helpers/core.js';
 import { freshSchema, TEST_DB, TEST_REDIS_URL, truncateAll } from '../helpers/db.js';
 import {
@@ -78,7 +78,7 @@ async function api(/** @type {(r: any) => any} */ patch = (r) => r) {
 
 /** @param {import('express').Express} app @param {string} userId */
 const as = (app, userId) => {
-  const auth = { Authorization: `Bearer ${issuer.issue(userId)}` };
+  const auth = { Authorization: `Bearer ${issuer.issue(userId, SESSION_ID)}` };
   return {
     get: (/** @type {string} */ p) => request(app).get(`/api/v1${p}`).set(auth),
     put: (/** @type {string} */ p) => request(app).put(`/api/v1${p}`).set(auth),

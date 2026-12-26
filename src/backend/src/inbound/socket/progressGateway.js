@@ -1,8 +1,8 @@
 // ProgressGateway (табл. 2.11, §2.4 «Канал WebSocket»): персональна кімната user:{sub}
-// призначається сервером; кімнати курсів course:{courseId} — лише owner і co_instructor через
+// призначається сервером (session:{sid} — для розриву однієї сесії); кімнати курсів course:{courseId} — лише owner і co_instructor через
 // AccessPolicyService (роль перевіряється під час приєднання, виключення — порт ICourseRooms;
 // рішення A-23, A-25). Строк дії токена — на кожній події клієнта і таймером до exp, після
-// закінчення — подія auth.expired і розрив (SRS-FUN-44). Ліміт 60 подій клієнта за хвилину на
+// закінчення або анулювання сесії — подія auth.expired і розрив (SRS-FUN-44). Ліміт 60 подій клієнта за хвилину на
 // з'єднання, події поза схемою відхиляються (VER-09). Події ProgressPublisher транслюються після
 // COMMIT через setImmediate, винятки слухача перехоплюються (Observer, §2.1.2).
 import { Server } from 'socket.io';
@@ -29,13 +29,14 @@ const CLIENT_EVENTS = {
 export function attachProgressGateway(httpServer, { core, verifyToken, logger }) {
   // CORS не вмикається, токен — лише з auth handshake, не з cookie: CSWSH неможливий (§2.4).
   const io = new Server(httpServer, { serveClient: false });
-  io.use(socketAuth(verifyToken));
+  const { authService } = core.identity;
+  io.use(socketAuth(verifyToken, authService));
   forwardGenerationEvents(io, { core, logger });
   forwardProgressEvents(io, { core, logger });
 
   io.on('connection', (socket) => {
-    const { id: userId, exp } = socket.data.user;
-    socket.join(`user:${userId}`);
+    const { id: userId, sessionId, exp } = socket.data.user;
+    socket.join([`user:${userId}`, `session:${sessionId}`]);
 
     const expire = () => {
       socket.emit('auth.expired');
@@ -44,10 +45,13 @@ export function attachProgressGateway(httpServer, { core, verifyToken, logger })
     // Таймер гарантує, що після exp з'єднання не отримає жодної події кімнати.
     const timer = setTimeout(expire, Math.min(Math.max(0, exp * 1000 - Date.now()), MAX_TIMER_MS));
     socket.on('disconnect', () => clearTimeout(timer));
+    // Анулювання між handshake і входом у кімнати не застало б з'єднання — перевірка після входу.
+    const assertActive = () => authService.assertSessionActive(socket.data.user);
+    assertActive().catch(expire);
 
     let windowStart = Date.now();
     let count = 0;
-    socket.use(([event, payload, ack], next) => {
+    socket.use(async ([event, payload, ack], next) => {
       const reply = typeof ack === 'function' ? ack : () => {};
       if (Date.now() >= exp * 1000) return expire();
       if (Date.now() - windowStart >= 60_000) [windowStart, count] = [Date.now(), 0];
@@ -55,6 +59,11 @@ export function attachProgressGateway(httpServer, { core, verifyToken, logger })
       const schema = CLIENT_EVENTS[/** @type {keyof typeof CLIENT_EVENTS} */ (event)];
       if (!schema?.safeParse(payload).success)
         return reply({ ok: false, error: 'validation-error' });
+      try {
+        await assertActive();
+      } catch {
+        return expire();
+      }
       next();
     });
 

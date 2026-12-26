@@ -10,14 +10,22 @@ const EMAIL_TOKEN_TABLES = /** @type {const} */ ({
 
 /** @implements {IEmailTokenRepository} */
 export class PgEmailTokenRepository extends PgRepository {
-  /** @type {IEmailTokenRepository['replace']} */
-  async replace(kind, { userId, tokenHash, expiresAt }) {
-    const db = this.tx.executor();
-    const table = EMAIL_TOKEN_TABLES[kind];
-    await db.deleteFrom(table).where('user_id', '=', userId).where('used_at', 'is', null).execute();
-    await db
-      .insertInto(table)
+  /** @type {IEmailTokenRepository['insert']} */
+  async insert(kind, { userId, tokenHash, expiresAt }) {
+    await this.tx
+      .executor()
+      .insertInto(EMAIL_TOKEN_TABLES[kind])
       .values({ user_id: userId, token_hash: tokenHash, expires_at: expiresAt })
+      .execute();
+  }
+
+  /** @type {IEmailTokenRepository['deleteUnused']} */
+  async deleteUnused(kind, userId) {
+    await this.tx
+      .executor()
+      .deleteFrom(EMAIL_TOKEN_TABLES[kind])
+      .where('user_id', '=', userId)
+      .where('used_at', 'is', null)
       .execute();
   }
 

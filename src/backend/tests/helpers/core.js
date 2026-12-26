@@ -1,6 +1,7 @@
 // Тестовий Composition Root: createCore з підробками портів (без PostgreSQL, Redis, мережі).
 import { createCore } from '../../src/composition/createCore.js';
 import { StubLlmClient } from '../../src/outbound/llm/stubLlmClient.js';
+import { RedisSessionRevocations } from '../../src/outbound/session/redisSessionRevocations.js';
 
 /** @returns {import('../../src/core/ports/index.js').Adapters} */
 export function fakeAdapters(/** @type {Record<string, unknown>} */ overrides = {}) {
@@ -26,6 +27,7 @@ export function fakeAdapters(/** @type {Record<string, unknown>} */ overrides = 
       complete: async () => {},
       release: async () => {},
     },
+    sessionRevocations: new RedisSessionRevocations(null, { warn() {}, error() {} }),
     llmClient: new StubLlmClient(),
     userRepository: repo,
     refreshTokenRepository: repo,

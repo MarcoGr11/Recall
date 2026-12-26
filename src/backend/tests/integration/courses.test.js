@@ -16,7 +16,7 @@ import { createRateLimiters } from '../../src/inbound/http/middleware/rateLimite
 import { createRepositories } from '../../src/outbound/db/repositories/index.js';
 import { PgTransactionManager } from '../../src/outbound/db/transactionManager.js';
 import { createRedis } from '../../src/outbound/queue/bullmqJobQueue.js';
-import { TEST_ENV } from '../helpers/app.js';
+import { SESSION_ID, TEST_ENV } from '../helpers/app.js';
 import { fakeAdapters, TEST_CORE_CONFIG } from '../helpers/core.js';
 import { connect, freshSchema, TEST_REDIS_URL, truncateAll } from '../helpers/db.js';
 import {
@@ -52,6 +52,8 @@ beforeAll(async () => {
       courseRooms: {
         closeCourse: (c) => void rooms.push(`close:${c}`),
         removeUser: (c, u) => void rooms.push(`leave:${c}:${u}`),
+        disconnectUser: () => {},
+        disconnectSession: () => {},
       },
     },
     TEST_CORE_CONFIG,
@@ -77,7 +79,7 @@ beforeEach(async () => {
 
 /** Клієнт API від імені користувача. @param {string} userId */
 const as = (userId) => {
-  const auth = { Authorization: `Bearer ${issuer.issue(userId)}` };
+  const auth = { Authorization: `Bearer ${issuer.issue(userId, SESSION_ID)}` };
   return {
     get: (/** @type {string} */ p) => request(app).get(`/api/v1${p}`).set(auth),
     del: (/** @type {string} */ p) => request(app).delete(`/api/v1${p}`).set(auth),

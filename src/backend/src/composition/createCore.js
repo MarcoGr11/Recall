@@ -93,6 +93,7 @@ export function createCore(a, config) {
       privacyService: new PrivacyService({
         ...a,
         reauthenticate: (userId, password) => authService.reauthenticate(userId, password),
+        revokeAccess: (userId) => authService.revokeAccess(userId),
         expireAttempts: (userId) => attemptService.expireForCourse({ userId }),
       }),
     },

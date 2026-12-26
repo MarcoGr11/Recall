@@ -2,6 +2,7 @@
 // (табл. 2.11 CompositionRoot, SRS-NFR-SEC-13). Секрети в production — Docker secrets:
 // змінна NAME_FILE містить шлях до файлу секрету.
 import { readFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { z } from 'zod';
 
 /** Відоме значення середовища розробки: у production процес з ним не стартує. */
@@ -31,7 +32,21 @@ const csv = z
       .map((x) => x.trim().toLowerCase())
       .filter(Boolean),
   )
-  .refine((a) => a.length > 0, 'must contain at least one domain');
+  .refine((a) => a.length > 0, 'must contain at least one value');
+/** IP-адреса або мережа CIDR; префікс 0 довіряв би будь-кому. @param {string} s */
+const isProxyAddress = (s) => {
+  const [ip, prefix, ...rest] = s.split('/');
+  const bits = isIP(ip) === 6 ? 128 : 32;
+  return (
+    isIP(ip) !== 0 &&
+    rest.length === 0 &&
+    (prefix === undefined || (/^[1-9]\d{0,2}$/.test(prefix) && Number(prefix) <= bits))
+  );
+};
+const proxies = csv.refine(
+  (a) => a.every(isProxyAddress),
+  'must be a comma-separated list of IP addresses or CIDR networks',
+);
 const secret32 = z.string().refine((s) => Buffer.byteLength(s) >= 32, 'must be at least 32 bytes');
 
 const base = z.object({
@@ -68,6 +83,8 @@ const schemas = {
       .string()
       .regex(/^\d+\.\d+\.\d+$/)
       .default('0.0.0'),
+    // Адреса Reverse Proxy, від якого приймається X-Forwarded-For; порожня — ні від кого.
+    TRUST_PROXY: proxies.optional(),
     OPENAPI_PATH: z.string().default('../../docs/api/openapi.yaml'),
     // База посилань у листах: https://{host}/verify-email#token=…, /reset-password#token=…
     PUBLIC_BASE_URL: z
@@ -127,6 +144,9 @@ export function loadEnv(role, source = process.env) {
       if (prod && !env.PUBLIC_BASE_URL?.startsWith('https://'))
         issues.push('PUBLIC_BASE_URL: https URL is required in production');
       env.PUBLIC_BASE_URL ??= DEV_PUBLIC_BASE_URL;
+      // Без адреси проксі всі клієнти мали б одну IP-адресу і спільний ліміт.
+      if (prod && !env.TRUST_PROXY)
+        issues.push('TRUST_PROXY: Reverse Proxy address is required in production');
     }
     if (Boolean(env.JWT_PREVIOUS_SECRET) !== Boolean(env.JWT_PREVIOUS_KID))
       issues.push('JWT_PREVIOUS_SECRET, JWT_PREVIOUS_KID: set both or neither');

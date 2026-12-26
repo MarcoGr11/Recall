@@ -58,9 +58,14 @@ const handler = (req, _res, next) => {
   next(new DomainError('rate-limited', { retryAfter }));
 };
 
-/** Адреса з тіла запиту до валідації: рядок або null (тоді ліміт не застосовується). */
-const bodyEmail = (/** @type {import('express').Request} */ req) =>
-  typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : null;
+/**
+ * Адреса облікового запису (accountEmail) або адреса з тіла запиту до валідації; null — ліміт не
+ * застосовується.
+ */
+const bodyEmail = (/** @type {import('express').Request} */ req) => {
+  const email = /** @type {any} */ (req).accountEmail ?? req.body?.email;
+  return typeof email === 'string' ? email.trim().toLowerCase() : null;
+};
 const emailKey = (/** @type {import('express').Request} */ req) =>
   createHash('sha256')
     .update(bodyEmail(req) ?? '')
@@ -69,13 +74,15 @@ const emailKey = (/** @type {import('express').Request} */ req) =>
 /** @type {Partial<import('express-rate-limit').Options>} */
 const BY_EMAIL = { keyGenerator: emailKey, skip: (req) => bodyEmail(req) === null };
 /**
- * Невдалі входи: лічильник зменшується після відповіді, крім 401 invalid-credentials, тому
- * рахуються лише невдалі спроби, у тому числі для незареєстрованих адрес.
+ * Невдалі входи і повторні автентифікації: лічильник зменшується після відповіді, крім 401 входу
+ * і 403 reauthentication-failed, тому рахуються лише невірні паролі, у тому числі для
+ * незареєстрованих адрес.
  * @type {Partial<import('express-rate-limit').Options>}
  */
 const FAILED_ONLY = {
   skipSuccessfulRequests: true,
-  requestWasSuccessful: (_req, res) => res.statusCode !== 401,
+  requestWasSuccessful: (_req, res) =>
+    res.statusCode !== 401 && res.locals.problemType !== 'reauthentication-failed',
 };
 
 /**
@@ -85,6 +92,18 @@ const FAILED_ONLY = {
 const FAILED_JOIN = {
   skipSuccessfulRequests: true,
   requestWasSuccessful: (_req, res) => res.statusCode !== 422,
+};
+
+/**
+ * Адреса поточного користувача для лімітів невірного пароля: операції повторної автентифікації
+ * рахуються тими самими лічильниками за адресою, що й вхід (SRS-NFR-SEC-08, BR-15).
+ * @param {Pick<import('../../../core/modules/identity/index.js').AuthService, 'getProfile'>} authService
+ * @returns {import('express').RequestHandler}
+ */
+export const accountEmail = (authService) => async (req, _res, next) => {
+  const r = /** @type {any} */ (req);
+  r.accountEmail = (await authService.getProfile(r.user.id)).email;
+  next();
 };
 
 /**
@@ -120,21 +139,22 @@ export function createRateLimiters(redis) {
 
   const MIN = 60_000;
   const HOUR = 60 * MIN;
+  const failedPassword = [
+    make('login-fail-ip-email', 5, MIN, {
+      ...BY_EMAIL,
+      ...FAILED_ONLY,
+      keyGenerator: (req) => `${ipKeyGenerator(req.ip ?? '')}:${emailKey(req)}`,
+    }),
+    make('login-fail-email', 100, HOUR, { ...BY_EMAIL, ...FAILED_ONLY }),
+  ];
   return {
+    failedPassword, // вхід і операції повторної автентифікації — спільні лічильники
     ip: make('ip', 300, MIN),
     user: make('user', 100, MIN, 'user'),
     upload: make('upload', 20, HOUR, 'user'),
     // Ліміти публічних операцій: за IP, за поштовою адресою і невдалі входи (SRS-NFR-SEC-08).
     public: {
-      login: [
-        make('login', 120, MIN),
-        make('login-fail-ip-email', 5, MIN, {
-          ...BY_EMAIL,
-          ...FAILED_ONLY,
-          keyGenerator: (req) => `${ipKeyGenerator(req.ip ?? '')}:${emailKey(req)}`,
-        }),
-        make('login-fail-email', 100, HOUR, { ...BY_EMAIL, ...FAILED_ONLY }),
-      ],
+      login: [make('login', 120, MIN), ...failedPassword],
       refresh: [make('refresh', 120, MIN)],
       // Ліміт за адресою діє для нової і наявної адреси однаково: не більше 5 листів/год
       // від реєстрації, у тому числі «обліковий запис уже існує».

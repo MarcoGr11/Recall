@@ -29,6 +29,7 @@ function bodyParser(req, res, next) {
  * @param {ReturnType<typeof import('./middleware/jwtAuth.js').createTokenVerifier>} deps.verifyToken
  * @param {import('./middleware/rateLimiters.js').RateLimiters} deps.limiters
  * @param {string} deps.minAppVersion
+ * @param {string[]} [deps.trustProxy] адреси Reverse Proxy; за замовчуванням — нікому не довіряти
  * @param {object} [deps.openapi] специфікація для Swagger UI (лише NODE_ENV ≠ production)
  * @param {import('./routes/registry.js').RouteDefinition[]} [deps.routes]
  */
@@ -38,12 +39,13 @@ export async function createApp({
   verifyToken,
   limiters,
   minAppVersion,
+  trustProxy = [],
   openapi,
   routes = allRoutes,
 }) {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1); // довіра лише Reverse Proxy (§2.4)
+  app.set('trust proxy', trustProxy); // X-Forwarded-For — лише від Reverse Proxy (§2.4)
 
   app.use(requestContextMiddleware);
   app.use(

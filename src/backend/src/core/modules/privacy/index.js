@@ -12,6 +12,8 @@ export class PrivacyService {
    * @param {import('../../ports/index.js').ICourseRooms} [deps.courseRooms]
    * @param {(userId: string, password: string) => Promise<void>} deps.reauthenticate
    *   повторна автентифікація паролем (identity), 403 reauthentication-failed
+   * @param {(userId: string) => Promise<void>} deps.revokeAccess
+   *   access-токени і з'єднання Socket.io користувача перестають діяти (identity)
    * @param {(userId: string) => Promise<void>} deps.expireAttempts
    *   незавершені спроби користувача → expired без оновлення ReviewState (testing, §2.8.1)
    */
@@ -45,6 +47,7 @@ export class PrivacyService {
       });
       return ids;
     });
+    await this.deps.revokeAccess(userId);
     // Після COMMIT з'єднання co_instructor залишають кімнати курсів (SRS-FUN-44).
     for (const courseId of courseIds) this.deps.courseRooms?.removeUser(courseId, userId);
   }

@@ -21,7 +21,7 @@ import { createMaintenanceJobHandler } from '../../src/inbound/queue/maintenance
 import { createRepositories } from '../../src/outbound/db/repositories/index.js';
 import { PgTransactionManager } from '../../src/outbound/db/transactionManager.js';
 import { createRedis } from '../../src/outbound/queue/bullmqJobQueue.js';
-import { TEST_ENV } from '../helpers/app.js';
+import { SESSION_ID, TEST_ENV } from '../helpers/app.js';
 import { fakeAdapters, TEST_CORE_CONFIG } from '../helpers/core.js';
 import { connect, freshSchema, TEST_REDIS_URL, truncateAll } from '../helpers/db.js';
 import {
@@ -85,7 +85,7 @@ beforeEach(async () => {
 
 /** @param {string} userId @param {import('express').Express} [target] */
 const as = (userId, target = app) => {
-  const auth = { Authorization: `Bearer ${issuer.issue(userId)}` };
+  const auth = { Authorization: `Bearer ${issuer.issue(userId, SESSION_ID)}` };
   return {
     get: (/** @type {string} */ p) => request(target).get(`/api/v1${p}`).set(auth),
     del: (/** @type {string} */ p) => request(target).delete(`/api/v1${p}`).set(auth),
