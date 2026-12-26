@@ -33,10 +33,11 @@ esac
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-/** @param {{ api?: string, worker?: string, https?: number }} state */
-function run({ api = 'healthy', worker = 'healthy', https = 0 }) {
+/** @param {{ api?: string, worker?: string, backup?: string, https?: number }} state */
+function run({ api = 'healthy', worker = 'healthy', backup = 'healthy', https = 0 }) {
   writeFileSync(join(dir, 'health-api'), api);
   writeFileSync(join(dir, 'health-worker'), worker);
+  writeFileSync(join(dir, 'health-backup'), backup);
   writeFileSync(join(dir, 'https'), String(https));
   return spawnSync('sh', [SCRIPT], {
     encoding: 'utf8',
@@ -92,11 +93,26 @@ describe('availability check (SRS-NFR-OBS-03)', () => {
     expect(mails()[1]).toContain('api=unhealthy;');
   });
 
+  it('a stale backup → one mail that does not mask a service outage; a recreated container before its first copy is not a failure', () => {
+    expect(run({ backup: 'starting' }).status).toBe(0);
+    expect(run({ backup: 'unhealthy' }).status).toBe(1);
+    expect(run({ backup: 'unhealthy' }).status).toBe(1);
+    expect(mails()).toHaveLength(1);
+    expect(mails()[0]).toContain('backup=unhealthy;');
+    // Лист про копію вже надіслано, вона досі застаріла: відмова сервісу дає окремий лист.
+    run({ backup: 'unhealthy', api: 'unhealthy' });
+    expect(run({ backup: 'unhealthy', api: 'unhealthy' }).status).toBe(1);
+    expect(mails()).toHaveLength(2);
+    expect(mails()[1]).toContain('api=unhealthy;');
+    expect(mails()[1]).not.toContain('backup=');
+  });
+
   it('a missing container counts as a failure', () => {
     writeFileSync(join(dir, 'docker'), '#!/bin/sh\nexit 1\n');
     const res = run({});
     expect(res.status).toBe(1);
     expect(res.stderr).toContain('api=missing; worker=missing;');
+    expect(res.stderr).toContain('backup=missing;');
     expect(read('state').trim()).toBe('1');
   });
 
