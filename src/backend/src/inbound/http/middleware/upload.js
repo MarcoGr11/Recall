@@ -27,7 +27,7 @@ async function hasPdfSignature(path) {
 
 /** @param {string} field @param {string} detail */
 const invalid = (field, detail) =>
-  new DomainError('validation-error', { errors: [{ pointer: `/${field}`, detail }] });
+  new DomainError('validation-error', { errors: [{ pointer: field && `/${field}`, detail }] });
 
 /** @param {keyof typeof KINDS} kind @returns {import('express').RequestHandler} */
 export function upload(kind) {
@@ -62,7 +62,11 @@ export function upload(kind) {
               ? invalid(err.field, 'Неочікувана частина multipart')
               : new DomainError('validation-error'),
         );
-      if (err) return next(err);
+      // Помилки розбору busboy не мають коду, збої диска (ENOSPC тощо) — мають і лишаються 500.
+      if (err)
+        return next(
+          err instanceof DomainError || err.code ? err : invalid('', 'Пошкоджене тіло multipart'),
+        );
       try {
         const byName = /** @type {Record<string, Express.Multer.File[]>} */ (req.files ?? {});
         // JSON-частина з ім'ям файлу → те саме поле тіла, що й текстова частина.
@@ -74,6 +78,8 @@ export function upload(kind) {
           req.body[name] = await readFile(part.path, 'utf8');
         }
         req.file = byName.file?.[0];
+        if (req.file?.originalname.includes('\0'))
+          return next(invalid('file', "Ім'я файлу містить символ U+0000"));
         if (kind === 'pdf' && req.file && !(await hasPdfSignature(req.file.path)))
           return next(new DomainError('unsupported-media-type'));
         next();

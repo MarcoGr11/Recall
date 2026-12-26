@@ -1,6 +1,7 @@
 // JwtAuthMiddleware (табл. 2.11, §2.4): лише HS256, обов'язкові sub, sid, iss, aud, iat, exp,
 // розходження годинників ≤ 30 с, ключ за kid під час ротації секрету → 401.
 import jwt from 'jsonwebtoken';
+import { z } from 'zod';
 import { DomainError } from '../../../core/errors/index.js';
 
 /**
@@ -28,14 +29,14 @@ export function createTokenVerifier(env) {
       });
       if (
         typeof payload !== 'object' ||
-        !payload.sub ||
-        !payload.sid ||
+        !z.uuid().safeParse(payload.sub).success ||
+        !z.uuid().safeParse(payload.sid).success ||
         !payload.iat ||
         !payload.exp
       )
         throw new Error('missing claims');
       return {
-        id: payload.sub,
+        id: /** @type {string} */ (payload.sub),
         sessionId: payload.sid,
         termsVersion: payload.tv,
         iat: payload.iat,

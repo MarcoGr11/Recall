@@ -53,6 +53,16 @@ export async function createApp({
       logger,
       genReqId: (_req, res) => res.locals.requestId,
       quietReqLogger: true,
+      // Без рядка запиту: у ньому може опинитися токен (SEC-08).
+      serializers: {
+        req: ({ id, method, url, headers, remoteAddress }) => ({
+          id,
+          method,
+          url: url.split('?')[0],
+          headers,
+          remoteAddress,
+        }),
+      },
       autoLogging: { ignore: (req) => req.url === '/health' },
     }),
   );
