@@ -243,7 +243,7 @@
 | Inbound | PrivacyController, UploadMiddleware | `POST /me/deletion` (204) зі схемою `AccountDeletion`; частина `structure` зразка — текстове поле або частина `application/json` з ім'ям файлу, неочікувана частина → 400 з `errors[].pointer` |
 | Core | PrivacyService, AttemptService | Повторна автентифікація (403), відмова owner невидаленого курсу (409), одна транзакція: незавершені спроби → `expired`, відкликання refresh-токенів, псевдонімізація, журнал аудиту; після COMMIT — вихід з кімнат курсів |
 | Outbound | PgUserRepository, PgAttemptRepository | Видалення членства, ReviewState, підтверджень засвоєння, подій антисписування і токенів пошти; `email` := `deleted-<id>@invalid`, `display_name` := «Видалений користувач»; перелік незавершених спроб користувача без фільтра курсу |
-| Інфраструктура | `docker/uptime/check.sh` | Стан healthcheck контейнерів `api` і `worker` і відповідь Reverse Proxy за HTTPS; лист оператору через SMTP після двох невдач поспіль, без повтору до відновлення |
+| Інфраструктура | `docker/uptime/check.sh` | Стан healthcheck контейнерів `api`, `worker` і `backup` (з 26.12.2026, з окремим лічильником і листом) і відповідь Reverse Proxy за HTTPS; лист оператору через SMTP після двох невдач поспіль, без повтору до відновлення |
 
 Рішення, прийняті під час реалізації, зафіксовано в [13-TBD](engineering/13-TBD%20відкриті%20питання.md) (записи від 11.12.2026). Без реалізації залишаються лише вимоги Should [SRS-FUN-57](srs.md#srs-fun-57), [SRS-FUN-77](srs.md#srs-fun-77), [SRS-FUN-78](srs.md#srs-fun-78) (імпорт) і [SRS-FUN-80](srs.md#srs-fun-80): їхні операції повертають 501. Сценарії навантажувального тестування VER-01…VER-04 виконуються окремою задачею.
 
