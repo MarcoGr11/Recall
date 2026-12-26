@@ -394,7 +394,7 @@ describe('editing and retirement (SRS-FUN-28, SRS-FUN-63)', () => {
       stem: 'Оновлене формулювання',
       explanation: 'Пояснення',
       options: [
-        { text: 'Так, правильно', isCorrect: true },
+        { text: 'ТАК!', isCorrect: true },
         { text: 'Ні', isCorrect: false },
       ],
     });
@@ -404,7 +404,7 @@ describe('editing and retirement (SRS-FUN-28, SRS-FUN-63)', () => {
       stem: 'Оновлене формулювання',
       status: 'approved',
     });
-    expect(res.body.options[0]).toMatchObject({ text: 'Так, правильно', isCorrect: true });
+    expect(res.body.options[0]).toMatchObject({ text: 'ТАК!', isCorrect: true });
 
     const stale = await as(owner).patch(path, { version: 1, stem: 'x' });
     expect(stale.status).toBe(409);
@@ -426,6 +426,35 @@ describe('editing and retirement (SRS-FUN-28, SRS-FUN-63)', () => {
     expect(
       (await as(owner).get(`/courses/${c}/questions?status=approved`)).body.items[0].version,
     ).toBe(2);
+  });
+
+  it('approved: swapped or substantially changed option texts → 422, nothing saved (BR-07)', async () => {
+    const { owner, course: c, topics } = await course();
+    const id = await createQuestion(db, c, owner, { topicId: topics.A, status: 'approved' });
+    const path = `/courses/${c}/questions/${id}`;
+    const texts = (/** @type {string} */ a, /** @type {string} */ b) => ({
+      options: [
+        { text: a, isCorrect: true },
+        { text: b, isCorrect: false },
+      ],
+    });
+    const swapped = await as(owner).patch(path, { version: 1, ...texts('Ні', 'Так') });
+    expect(swapped.status).toBe(422);
+    expect(swapped.body.type).toBe('/problems/question-not-editable');
+    expect(swapped.body.errors.map((/** @type {any} */ e) => e.pointer)).toEqual([
+      '/options/0/text',
+      '/options/1/text',
+    ]);
+    const changed = await as(owner).patch(path, { version: 1, ...texts('Так', 'Можливо') });
+    expect(changed.status).toBe(422);
+    expect(changed.body.errors).toEqual([expect.objectContaining({ pointer: '/options/1/text' })]);
+    const rows = await db
+      .selectFrom('question_options')
+      .select('text')
+      .where('question_id', '=', id)
+      .orderBy('position')
+      .execute();
+    expect(rows.map((r) => r.text)).toEqual(['Так', 'Ні']);
   });
 
   it('draft: type, topic and options change with version check', async () => {

@@ -73,6 +73,7 @@ const as = (userId) => {
     get: (/** @type {string} */ p) => request(app).get(`/api/v1${p}`).set(auth),
     post: (/** @type {string} */ p, /** @type {object} */ b = {}) =>
       request(app).post(`/api/v1${p}`).set(auth).send(b),
+    del: (/** @type {string} */ p) => request(app).delete(`/api/v1${p}`).set(auth),
   };
 };
 
@@ -259,6 +260,42 @@ describe('full cycle: plan → start → answers → finish → ReviewState → 
       totalQuestions: 4,
     });
     expect(picked(tomorrow)).toEqual([['Нормалізація', 'active', 4]]);
+  });
+});
+
+describe('interrupted plan (BR-08)', () => {
+  /** Спроба daily_plan з питанням курсу A; студент — учасник курсів A і B, по одному питанню. */
+  async function started() {
+    const w = await world();
+    const [a, b] = [await w.course('A', ['A1']), await w.course('B', ['B1'])];
+    await a.questions('A1', 1);
+    await b.questions('B1', 1);
+    const start = await as(w.student).post('/attempts', { mode: 'daily_plan' });
+    expect(start.status).toBe(201);
+    expect(start.body.questions).toHaveLength(2);
+    return { ...w, a, b, attemptId: start.body.id };
+  }
+
+  it('exclusion from a course does not complete the plan: a new plan the same day, same questions', async () => {
+    const { owner, student, a, attemptId } = await started();
+    expect((await as(owner).del(`/courses/${a.id}/members/${student}`)).status).toBe(204);
+
+    const plan = (await as(student).get('/me/daily-plan')).body;
+    expect(plan.state).toBe('ready');
+    expect(plan.topics.map((/** @type {any} */ t) => t.topicTitle)).toEqual(['B1']);
+    const again = await as(student).post('/attempts', { mode: 'daily_plan' });
+    expect(again.status).toBe(201);
+    expect(again.body.id).not.toBe(attemptId);
+
+    await as(student).post(`/attempts/${again.body.id}/completion`);
+    expect((await as(student).get('/me/daily-plan')).body.state).toBe('completed');
+  });
+
+  it('an attempt expired by the timer still completes the plan', async () => {
+    const { student, attemptId } = await started();
+    const later = new Date(Date.now() + 2 * 3_600_000);
+    expect(await core.testing.attemptService.expireOverdue(later)).toEqual([attemptId]);
+    expect((await as(student).get('/me/daily-plan')).body.state).toBe('completed');
   });
 });
 

@@ -5,7 +5,7 @@
 // запис у журнал дій — в одній транзакції (SRS-FUN-12). Імпорт — наступні зрізи.
 import { findDuplicate } from '../../domain/jaccard.js';
 import { DomainError } from '../../errors/index.js';
-import { isTextOnlyChange, optionsError, toQuestion } from './rules.js';
+import { isTextOnlyChange, optionsError, optionTextErrors, toQuestion } from './rules.js';
 
 /** @typedef {import('../../ports/index.js').PageRequest} PageRequest */
 /** @typedef {import('../../ports/index.js').QuestionType} QuestionType */
@@ -148,7 +148,8 @@ export class ModerationService {
 
   /**
    * Версія не збігається → 409; rejected або retired → 422 question-not-editable. Схвалене —
-   * лише текстові поля, інша зміна → 422; чернетка — будь-які поля з тією самою валідацією.
+   * лише текстові поля без перестановки варіантів і суттєвої зміни їх текстів (BR-07), інша
+   * зміна → 422; чернетка — будь-які поля з тією самою валідацією.
    * Кожне редагування збільшує version на 1.
    * @param {string} userId @param {string} courseId @param {string} questionId
    * @param {{ version: number, topicId?: string, type?: QuestionType, stem?: string,
@@ -160,6 +161,8 @@ export class ModerationService {
       const q = await this.#editable(courseId, questionId, version);
       if (q.status === 'approved') {
         if (!isTextOnlyChange(q, patch)) throw new DomainError('question-not-editable');
+        const errors = patch.options ? optionTextErrors(q.options, patch.options) : [];
+        if (errors.length) throw new DomainError('question-not-editable', { errors });
         await repo.update(questionId, { stem: patch.stem, explanation: patch.explanation });
         if (patch.options)
           await repo.updateOptionTexts(
@@ -186,7 +189,7 @@ export class ModerationService {
   }
 
   /**
-   * Лише approved, інакше 422; voidAnswers → наявні відповіді voided (не враховуються в
+   * Лише approved, інакше 422; voidAnswers → відповіді voided (не враховуються в
    * засвоєнні), ReviewState не перераховується (SRS-FUN-63).
    * @param {string} userId @param {string} courseId @param {string} questionId
    * @param {{ version: number, voidAnswers?: boolean }} input
@@ -196,7 +199,7 @@ export class ModerationService {
     await this.deps.transactionManager.run(async () => {
       const q = await this.#editable(courseId, questionId, version);
       if (q.status !== 'approved') throw new DomainError('question-not-editable');
-      await repo.retire(questionId);
+      await repo.retire(questionId, voidAnswers);
       const voidedAnswers = voidAnswers ? await repo.voidAnswers(questionId) : 0;
       await this.#audit(userId, 'retire', questionId, { courseId, voidAnswers, voidedAnswers });
     });

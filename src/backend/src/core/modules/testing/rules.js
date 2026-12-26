@@ -15,8 +15,11 @@ export function shuffle(items) {
   return a;
 }
 
-/** @param {string[]} a @param {string[]} b */
-export const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+/** Рівність множин: порядок і дублікати не враховуються. @param {string[]} a @param {string[]} b */
+export function sameSet(a, b) {
+  const [sa, sb] = [new Set(a), new Set(b)];
+  return sa.size === sb.size && a.every((x) => sb.has(x));
+}
 
 /**
  * Результат зі збереженого знімка; розбір питань — лише для daily_plan і practice (SRS-FUN-62).

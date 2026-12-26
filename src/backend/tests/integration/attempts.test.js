@@ -629,6 +629,42 @@ describe('anti-cheat events (SRS-FUN-37…39, GAP-40)', () => {
   });
 });
 
+describe('question retired during an attempt (AF-01F, BR-06)', () => {
+  it.each([
+    [false, 0.5],
+    [true, null],
+  ])(
+    'voidAnswers = %s: answers before and after the retirement are treated alike, mastery %s',
+    async (voidAnswers, expected) => {
+      const c = await course();
+      const [before, after] = await c.questions('A', 2);
+      const attempt = await createAttempt(db, {
+        userId: c.student,
+        mode: 'practice',
+        courseId: c.id,
+        questionIds: [before, after],
+      });
+      expect((await answer(c.student, attempt, before, true)).status).toBe(200);
+      for (const id of [before, after])
+        expect(
+          (
+            await as(c.owner).post(`/courses/${c.id}/questions/${id}/retirement`, {
+              version: 1,
+              voidAnswers,
+            })
+          ).status,
+        ).toBe(204);
+      expect((await answer(c.student, attempt, after, false)).status).toBe(200);
+
+      const rows = await db.selectFrom('answers').select('voided').execute();
+      expect(rows.map((r) => r.voided)).toEqual([voidAnswers, voidAnswers]);
+      const topics = (await as(c.student).get('/me/topics')).body;
+      const topic = topics.items.find((/** @type {any} */ t) => t.topicId === c.topic.A);
+      expect(topic.mastery).toBe(expected);
+    },
+  );
+});
+
 describe('removal path (SRS-FUN-66, SRS-FUN-67)', () => {
   it('exclusion expires attempts with a stored result and no SM-2 change; the attempt is hidden', async () => {
     const c = await course();

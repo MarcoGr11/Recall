@@ -235,7 +235,7 @@ describe('ModerationService', () => {
       version: 3,
       stem: 'Що таке 3НФ?',
       options: [
-        { text: 'Так, це так', isCorrect: true },
+        { text: 'Так.', isCorrect: true },
         { text: 'Ні', isCorrect: false },
       ],
     });
@@ -267,6 +267,52 @@ describe('ModerationService', () => {
       service.updateQuestion(U, C, 'q1', /** @type {any} */ ({ version: 3, ...patch })),
     ).rejects.toMatchObject({ type: 'question-not-editable' });
     expect(calls.map((c) => c[0])).not.toContain('update');
+  });
+
+  describe('approved: option texts against the previous ones (BR-07)', () => {
+    const w = (/** @type {number} */ from, /** @type {number} */ n) =>
+      Array.from({ length: n }, (_, i) => `слово${from + i}`).join(' ');
+    // 11 слів → 9 триграм; дописане слово додає одну: J = 9/10; три слова: J = 9/12 = 0,75.
+    const [first, second] = [w(1, 11), w(101, 11)];
+    const q = question({
+      options: [
+        { id: 'o1', text: first, is_correct: true, position: 1 },
+        { id: 'o2', text: second, is_correct: false, position: 2 },
+      ],
+    });
+    const patch = (/** @type {string} */ a, /** @type {string} */ b) => ({
+      version: 3,
+      options: [
+        { text: a, isCorrect: true },
+        { text: b, isCorrect: false },
+      ],
+    });
+
+    it.each([
+      ['unchanged', first, second],
+      ['case and punctuation', `${first.toUpperCase()}.`, second],
+      ['J = 0.9', `${first} ще`, second],
+      ['J = 8/10', w(1, 10), second, w(1, 12)],
+    ])('%s → saved', async (_why, a, b, previous = first) => {
+      const [o1, o2] = q.options;
+      const { service, calls } = setup({
+        q1: question({ options: [{ ...o1, text: previous }, o2] }),
+      });
+      await service.updateQuestion(U, C, 'q1', patch(a, b));
+      expect(calls.map((c) => c[0])).toContain('updateOptionTexts');
+    });
+
+    it.each([
+      ['swapped', second, first, ['/options/0/text', '/options/1/text']],
+      ['J = 0.75', first, `${second} ще три слова`, ['/options/1/text']],
+      ['another text', 'Зовсім інший варіант відповіді', second, ['/options/0/text']],
+    ])('%s → 422, nothing written', async (_why, a, b, pointers) => {
+      const { service, calls } = setup({ q1: q });
+      const err = await service.updateQuestion(U, C, 'q1', patch(a, b)).catch((e) => e);
+      expect(err).toMatchObject({ type: 'question-not-editable' });
+      expect(err.errors.map((/** @type {any} */ e) => e.pointer)).toEqual(pointers);
+      expect(calls.map((c) => c[0])).not.toContain('update');
+    });
   });
 
   it('draft: any field; options are checked against the resulting type → 400', async () => {
