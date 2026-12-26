@@ -1,6 +1,13 @@
 // HTTP-конвеєр рис. 2.3 з підробками Core: коди відповідей і формат RFC 9457.
+import express from 'express';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
+import { createLogger } from '../../src/config/logger.js';
+import { DomainError } from '../../src/core/errors/index.js';
+import {
+  errorHandler,
+  TRANSIENT_RETRY_AFTER,
+} from '../../src/inbound/http/middleware/errorHandler.js';
 import { COURSE_ID, createTestApp, signToken } from '../helpers/app.js';
 
 const auth = () => ({ Authorization: `Bearer ${signToken()}` });
@@ -127,5 +134,43 @@ describe('HTTP pipeline', () => {
   it('unknown route → 404 not-found', async () => {
     const res = await request(await createTestApp()).get('/api/v1/nope');
     expect(res.status).toBe(404);
+  });
+});
+
+describe('ErrorHandler: transient PostgreSQL and network failures → 503 (BR-05)', () => {
+  /** @param {unknown} err */
+  const send = (err) =>
+    request(
+      express()
+        .get('/x', (_req, _res, next) => next(err))
+        .use(errorHandler(createLogger({ name: 'test', level: 'silent' }))),
+    ).get('/x');
+  const pgError = (/** @type {string} */ code, message = 'pg') =>
+    Object.assign(new Error(message), { code });
+
+  it.each([
+    ['deadlock 40P01', pgError('40P01')],
+    ['serialization 40001', pgError('40001')],
+    ['admin shutdown 57P01', pgError('57P01')],
+    ['statement_timeout 57014', pgError('57014')],
+    ['connection failure 08006', pgError('08006')],
+    ['ECONNREFUSED', pgError('ECONNREFUSED')],
+    ['query_timeout', new Error('Query read timeout')],
+    ['pool connect timeout', new Error('timeout exceeded when trying to connect')],
+    ['connection terminated', new Error('Connection terminated unexpectedly')],
+  ])('%s → 503 service-unavailable with Retry-After', async (_name, err) => {
+    const res = await send(err);
+    expect(res.status).toBe(503);
+    expect(res.headers['retry-after']).toBe(String(TRANSIENT_RETRY_AFTER));
+    expect(res.body).toMatchObject({ type: '/problems/service-unavailable', status: 503 });
+  });
+
+  it('domain errors and other failures are unchanged', async () => {
+    expect((await send(new DomainError('not-found'))).status).toBe(404);
+    expect((await send(new DomainError('version-conflict'))).status).toBe(409);
+    expect((await send(pgError('23505'))).status).toBe(500); // unique violation — не тимчасова
+    expect((await send(pgError('42P01'))).status).toBe(500);
+    expect((await send(new Error('bug'))).status).toBe(500);
+    expect((await send(new TypeError('x'))).body.type).toBe('/problems/internal-error');
   });
 });

@@ -653,6 +653,25 @@ describe('removal path (SRS-FUN-66, SRS-FUN-67)', () => {
 });
 
 describe('progress: GET /me/attempts and GET /me/topics (SRS-FUN-46, SRS-FUN-60)', () => {
+  it('history hides attempts of a deleted course (BR-13)', async () => {
+    const c = await course();
+    const a = await c.questions('A', 2);
+    const plan = await createAttempt(db, { userId: c.student, mode: 'daily_plan', questionIds: a });
+    const practice = (
+      await as(c.student).post('/attempts', {
+        mode: 'practice',
+        courseId: c.id,
+        topicId: c.topic.A,
+      })
+    ).body;
+    expect((await as(c.student).get('/me/attempts?page=1&limit=20')).body.total).toBe(2);
+    expect((await as(c.owner).del(`/courses/${c.id}`)).status).toBe(204);
+    const history = await as(c.student).get('/me/attempts?page=1&limit=20');
+    expect(history.body.total).toBe(1);
+    expect(history.body.items.map((/** @type {any} */ x) => x.id)).toEqual([plan]);
+    expect((await as(c.student).get(`/attempts/${practice.id}`)).status).toBe(404);
+  });
+
   it('history newest first; topics with mastery, answered, next review', async () => {
     const c = await course();
     const a = await c.questions('A', 4);

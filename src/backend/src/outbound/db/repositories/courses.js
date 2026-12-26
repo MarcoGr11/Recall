@@ -47,7 +47,7 @@ export class PgCourseRepository extends PgRepository {
       .select(['id', 'title'])
       .where('id', '=', courseId)
       .where('deleted_at', 'is', null)
-      .forUpdate()
+      .forNoKeyUpdate()
       .executeTakeFirst();
   }
 
@@ -284,6 +284,17 @@ export class PgCourseRepository extends PgRepository {
       .where('course_id', '=', courseId)
       .where('revoked_at', 'is', null)
       .execute();
+  }
+
+  /** @type {ICourseRepository['courseIdByInviteCode']} */
+  async courseIdByInviteCode(code) {
+    const row = await this.tx
+      .executor()
+      .selectFrom('invite_codes')
+      .select('course_id')
+      .where('code', '=', code)
+      .executeTakeFirst();
+    return row?.course_id;
   }
 
   /** @type {ICourseRepository['findInviteCodeForUpdate']} */

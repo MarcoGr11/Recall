@@ -173,20 +173,40 @@ export class GenerationJobService {
   }
 
   /**
+   * Видалення курсу (SRS-FUN-66): задачі в черзі → dead `course-deleted` у транзакції видалення.
+   * @param {string} courseId
+   */
+  cancelForCourse(courseId) {
+    return this.deps.generationJobRepository.killQueuedForCourse(courseId, 'course-deleted');
+  }
+
+  /**
    * Алгоритм §2.8.3 для задач lecture_test і mock_questions.
    * @param {{ generationJobId: string, attemptsMade: number }} job
    * @returns {Promise<ProcessResult>}
    */
   async process({ generationJobId, attemptsMade }) {
     const repo = this.deps.generationJobRepository;
-    // Кроки 1–2: повторна доставка завершеної задачі підтверджується без обробки.
+    /** @type {string | null} */ let gone = null;
+    // Кроки 1–2: повторна доставка завершеної задачі підтверджується без обробки; курс
+    // видалено або тема матеріалу архівна → dead без виклику Claude API (BR-11).
     const g = await this.deps.transactionManager.run(async () => {
       const row = await repo.lockForProcessing(generationJobId);
       if (!row || row.status === 'done' || row.status === 'dead') return null;
+      gone = row.course_deleted_at
+        ? 'course-deleted'
+        : row.topic_archived_at
+          ? 'topic-archived'
+          : null;
+      if (gone) {
+        await repo.update(row.id, { status: 'dead', error: gone, finished: true });
+        return null;
+      }
       const attempts = Math.min(attemptsMade + 1, MAX_ATTEMPTS);
       await repo.update(row.id, { status: 'processing', attemptsMade: attempts, started: true });
       return { ...row, attempts_made: attempts };
     });
+    if (gone) return { outcome: 'dead', reason: gone };
     if (!g) return { outcome: 'skipped' };
     try {
       return await this.#run(g);

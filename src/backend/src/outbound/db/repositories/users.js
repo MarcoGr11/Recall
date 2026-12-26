@@ -36,6 +36,17 @@ export class PgUserRepository extends PgRepository {
       .executeTakeFirst();
   }
 
+  /** @type {IUserRepository['lockActive']} */
+  lockActive(id, mode) {
+    const query = this.tx
+      .executor()
+      .selectFrom('users')
+      .select('id')
+      .where('id', '=', id)
+      .where('deleted_at', 'is', null);
+    return (mode === 'update' ? query.forUpdate() : query.forShare()).executeTakeFirst();
+  }
+
   /** @type {IUserRepository['insertIfAbsent']} */
   async insertIfAbsent({ email, displayName, passwordHash, termsVersion }) {
     const row = await this.tx

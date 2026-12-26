@@ -7,8 +7,8 @@ import { PgRepository } from './base.js';
 /** @implements {IReviewStateRepository} */
 export class PgReviewStateRepository extends PgRepository {
   /** SELECT … FOR UPDATE станів тем користувача. @type {IReviewStateRepository['lock']} */
-  async lock(userId, topicIds) {
-    const rows = await this.tx
+  async lock(userId, topicIds, forUpdate = true) {
+    const query = this.tx
       .executor()
       .selectFrom('review_states')
       .select([
@@ -21,9 +21,8 @@ export class PgReviewStateRepository extends PgRepository {
       ])
       .where('user_id', '=', userId)
       .where('topic_id', 'in', topicIds)
-      .orderBy('topic_id')
-      .forUpdate()
-      .execute();
+      .orderBy('topic_id');
+    const rows = await (forUpdate ? query.forUpdate() : query).execute();
     return rows.map((r) => ({
       topicId: r.topic_id,
       ef: Number(r.ef),

@@ -482,3 +482,96 @@ describe('retries and dead letter (SRS-NFR-ASYNC-03)', () => {
     expect(row).toMatchObject({ tokens_in: 1000, tokens_out: 10 });
   });
 });
+
+describe('deleted course and archived topic (BR-11, SRS-FUN-66)', () => {
+  /** @param {ReturnType<typeof as>} c @param {string} course @param {string} material */
+  const queueJob = async (c, course, material) => {
+    const res = await c.post(`/courses/${course}/generation-jobs`, {
+      type: 'lecture_test',
+      lectureMaterialId: material,
+    });
+    expect(res.status, res.text).toBe(202);
+    return /** @type {string} */ (res.body.items[0].id);
+  };
+  /** @param {string} id */
+  const row = (id) =>
+    db
+      .selectFrom('generation_jobs')
+      .select(['status', 'error', 'drafts_count'])
+      .where('id', '=', id)
+      .executeTakeFirstOrThrow();
+  /** @param {string} id */
+  const finished = (id) =>
+    vi.waitFor(
+      async () => {
+        const r = await row(id);
+        if (r.status !== 'done' && r.status !== 'dead') throw new Error(r.status);
+        return r;
+      },
+      { timeout: 10_000, interval: 50 },
+    );
+
+  it('course deletion turns queued jobs dead in the same transaction; the worker does not call the model', async () => {
+    const app = await api();
+    const { c, course, material } = await setup(app);
+    const id = await queueJob(c, course, material);
+    expect((await c.del(`/courses/${course}`)).status).toBe(204);
+    expect(await row(id)).toEqual({ status: 'dead', error: 'course-deleted', drafts_count: 0 });
+    const generateFn = vi.fn();
+    startWorker({ generate: generateFn });
+    await vi.waitFor(async () =>
+      expect(await queue.generation.getJobCounts('completed')).toEqual({ completed: 1 }),
+    );
+    expect(generateFn).not.toHaveBeenCalled();
+    const drafts = await db
+      .selectFrom('questions')
+      .select((e) => e.fn.countAll().as('n'))
+      .where('course_id', '=', course)
+      .executeTakeFirstOrThrow();
+    expect(Number(drafts.n)).toBe(0);
+  });
+
+  it('a job of a course deleted before processing (retry pending) → dead course-deleted', async () => {
+    const app = await api();
+    const { c, course, material } = await setup(app);
+    const id = await queueJob(c, course, material);
+    // Курс видалено, поки задача чекала повтору (стан failed): deleteCourse її не зачіпає.
+    await db
+      .updateTable('generation_jobs')
+      .set({ status: 'failed' })
+      .where('id', '=', id)
+      .execute();
+    await db
+      .updateTable('courses')
+      .set({ deleted_at: new Date() })
+      .where('id', '=', course)
+      .execute();
+    const generateFn = vi.fn();
+    startWorker({ generate: generateFn });
+    expect(await finished(id)).toEqual({
+      status: 'dead',
+      error: 'course-deleted',
+      drafts_count: 0,
+    });
+    expect(generateFn).not.toHaveBeenCalled();
+  });
+
+  it('a job whose material topic was archived after queuing → dead topic-archived', async () => {
+    const app = await api();
+    const { c, course, topic, material } = await setup(app);
+    const id = await queueJob(c, course, material);
+    await db
+      .updateTable('topics')
+      .set({ archived_at: new Date() })
+      .where('id', '=', topic)
+      .execute();
+    const generateFn = vi.fn();
+    startWorker({ generate: generateFn });
+    expect(await finished(id)).toEqual({
+      status: 'dead',
+      error: 'topic-archived',
+      drafts_count: 0,
+    });
+    expect(generateFn).not.toHaveBeenCalled();
+  });
+});

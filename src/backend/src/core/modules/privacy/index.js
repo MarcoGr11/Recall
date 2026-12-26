@@ -30,6 +30,8 @@ export class PrivacyService {
     await this.deps.reauthenticate(userId, password);
     const { userRepository: users } = this.deps;
     const courseIds = await this.deps.transactionManager.run(async () => {
+      // FOR UPDATE рядка users: приєднання, створення і передача курсу чекають на COMMIT (BR-10).
+      if (!(await users.lockActive(userId, 'update'))) throw new DomainError('unauthorized');
       if (await users.ownsCourses(userId)) throw new DomainError('owner-has-courses');
       await this.deps.expireAttempts(userId);
       await this.deps.refreshTokenRepository.revokeAllForUser(userId);

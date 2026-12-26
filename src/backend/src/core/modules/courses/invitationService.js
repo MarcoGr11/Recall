@@ -10,6 +10,7 @@ export class InvitationService {
   /**
    * @param {object} deps
    * @param {import('../../ports/index.js').ICourseRepository} deps.courseRepository
+   * @param {import('../../ports/index.js').IUserRepository} deps.userRepository
    * @param {import('../../ports/index.js').ITransactionManager} deps.transactionManager
    * @param {import('./contentAuditLog.js').ContentAuditLog} deps.contentAuditLog
    */
@@ -82,9 +83,14 @@ export class InvitationService {
   async joinCourse(userId, code) {
     return this.deps.transactionManager.run(async () => {
       const repo = this.deps.courseRepository;
+      // Порядок блокувань «курс → код → користувач», як у змінах курсу (BR-09, BR-10).
+      const courseId = await repo.courseIdByInviteCode(code);
+      if (!courseId || !(await repo.lock(courseId))) throw new DomainError('invite-code-invalid');
       const invite = await repo.findInviteCodeForUpdate(code);
       if (!invite || !isInviteUsable(invite, new Date()))
         throw new DomainError('invite-code-invalid');
+      if (!(await this.deps.userRepository.lockActive(userId, 'share')))
+        throw new DomainError('unauthorized');
       if (await repo.memberRole(invite.course_id, userId)) throw new DomainError('already-member');
       const joinedAt = await repo.addMember({
         courseId: invite.course_id,

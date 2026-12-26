@@ -221,7 +221,11 @@ export class AttemptService {
       throw new DomainError('internal-error', { detail: 'Спроба не містить питань' });
     const upd = (a.mode === 'daily_plan' || a.mode === 'mock_test') && cause !== 'removal';
     const states = new Map(
-      (await this.deps.reviewStateRepository.lock(a.user_id, topicIds)).map((r) => [r.topicId, r]),
+      // removal не змінює ReviewState: без блокування, інакше видалення курсу (спроби → стани)
+      // і завершення спроби (спроба → стани) того самого студента утворюють цикл (BR-09).
+      (await this.deps.reviewStateRepository.lock(a.user_id, topicIds, cause !== 'removal')).map(
+        (r) => [r.topicId, r],
+      ),
     );
     const topics = [];
     for (const topicId of topicIds) {
