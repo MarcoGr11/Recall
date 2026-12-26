@@ -458,13 +458,13 @@
 /**
  * @typedef {{ attempt_id: string, user_id: string, display_name: string, email: string,
  *   mode: string, started_at: Date, deadline_at: Date, answered: number, correct: number,
- *   exit_count: number, away_ms: number }} LiveAttemptRow
+ *   exit_count: number, away_ms: number, event_count: number }} LiveAttemptRow
  */
 
 /**
  * Стан спроби для подій моніторингу після COMMIT: курси питань спроби і агрегат виходів.
  * @typedef {{ attempt_id: string, user_id: string, mode: string, status: string,
- *   started_at: Date, deadline_at: Date, exit_count: number, away_ms: number,
+ *   started_at: Date, deadline_at: Date, exit_count: number, away_ms: number, event_count: number,
  *   course_ids: string[] }} LiveStateRow
  */
 
@@ -577,7 +577,11 @@
  * @property {(attemptId: string, events: { clientEventId: string, type: string, occurredAt: string,
  *   durationMs?: number | null }[]) => Promise<{ type: string, occurred_at: Date,
  *   duration_ms: number | null }[]>} insertEvents
- *   нові події; дублікати за client_event_id пропускаються
+ *   лише нові події (після findKnown) під блокуванням рядка спроби
+ * @property {(attemptId: string, ids: string[]) => Promise<{ stored: number, known: string[] }>} findKnown
+ *   кількість збережених подій спроби; known — ті з ids, що вже збережені
+ * @property {(attemptId: string, t: { exitCount: number, awayMs: number }) => Promise<void>} addTotals
+ *   приріст агрегату mock_test
  * @property {(attemptId: string, t: { exitCount: number, awayMs: number }) => Promise<void>} raiseTotals
  * @property {(today: string) => Promise<number>} purgeExpired
  *   події спроб mock_test курсів, де дата останнього заходу + 90 днів < today (SRS-FUN-49)

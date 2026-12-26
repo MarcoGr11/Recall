@@ -5,6 +5,7 @@
 // maintenance, одна незавершена спроба, події антисписування, шлях видалення, прогрес
 // (SRS-FUN-13…17, SRS-FUN-19, SRS-FUN-37…39, SRS-FUN-46, SRS-FUN-54, SRS-FUN-59…62,
 // SRS-FUN-66, SRS-FUN-67, SRS-NFR-REL-01; VER-10, VER-11).
+import { sql } from 'kysely';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCore } from '../../src/composition/createCore.js';
 import { createLogger } from '../../src/config/logger.js';
@@ -561,6 +562,7 @@ describe('anti-cheat events (SRS-FUN-37…39, GAP-40)', () => {
     expect((await post({ totals: { exitCount: 3, awayMs: 5000 } })).body).toEqual({
       accepted: 0,
       duplicates: 0,
+      notStored: 0,
     });
     await post({ totals: { exitCount: 2, awayMs: 9000 } });
     const bad = await post({
@@ -606,11 +608,16 @@ describe('anti-cheat events (SRS-FUN-37…39, GAP-40)', () => {
       durationMs: 4000,
     };
     const post = (/** @type {object} */ b) => as(c.student).post(`/attempts/${mock}/events`, b);
-    expect((await post({ events: [away, back] })).body).toEqual({ accepted: 2, duplicates: 0 });
+    expect((await post({ events: [away, back] })).body).toEqual({
+      accepted: 2,
+      duplicates: 0,
+      notStored: 0,
+    });
     const shot = { clientEventId: crypto.randomUUID(), type: 'screenshot', occurredAt: at };
     expect((await post({ events: [away, back, shot] })).body).toEqual({
       accepted: 1,
       duplicates: 2,
+      notStored: 0,
     });
     expect((await post({ totals: { exitCount: 9, awayMs: 1 } })).body.errors[0].pointer).toBe(
       '/totals',
@@ -628,7 +635,7 @@ describe('anti-cheat events (SRS-FUN-37…39, GAP-40)', () => {
       type: 'screenshot',
       occurredAt: '2026-12-26T10:00:00+16:00',
     };
-    expect((await post({ events: [far] })).body).toEqual({ accepted: 1, duplicates: 0 });
+    expect((await post({ events: [far] })).body).toMatchObject({ accepted: 1, duplicates: 0 });
     const saved = await db
       .selectFrom('attempt_events')
       .select('occurred_at')
@@ -640,6 +647,119 @@ describe('anti-cheat events (SRS-FUN-37…39, GAP-40)', () => {
     expect((await post({ events: [shot] })).body.type).toBe('/problems/attempt-finished');
     const result = await as(c.student).get(`/attempts/${mock}`);
     expect(result.body.result).not.toHaveProperty('review'); // GAP-02
+  });
+});
+
+describe('limit of 2000 stored events per mock_test attempt (SEC-06, SRS-NFR-SEC-08)', () => {
+  const leave = (/** @type {object} */ over = {}) => ({
+    clientEventId: crypto.randomUUID(),
+    type: 'app_background',
+    occurredAt: new Date().toISOString(),
+    durationMs: 1000,
+    ...over,
+  });
+  const leaves = (/** @type {number} */ n) => Array.from({ length: n }, () => leave());
+
+  /** Спроба, для якої вже збережено n виходів по 1 с. @param {number} n */
+  async function attemptWith(n) {
+    const c = await course();
+    const id = await createAttempt(db, {
+      userId: c.student,
+      mode: 'mock_test',
+      courseId: c.id,
+      controlEventId: await createControlEvent(db, c.id, addDays(TODAY(), 7)),
+      questionIds: await c.questions('A', 1),
+    });
+    await sql`
+      INSERT INTO attempt_events (attempt_id, client_event_id, type, occurred_at, duration_ms)
+      SELECT ${id}, gen_random_uuid(), 'app_background', now(), 1000
+      FROM generate_series(1, ${n}::int)`.execute(db);
+    await db
+      .updateTable('attempts')
+      .set({ exit_count: n, away_ms: n * 1000 })
+      .where('id', '=', id)
+      .execute();
+    return {
+      post: (/** @type {object[]} */ events) =>
+        as(c.student).post(`/attempts/${id}/events`, { events }),
+      totals: () =>
+        db
+          .selectFrom('attempts')
+          .select(['exit_count', 'away_ms'])
+          .where('id', '=', id)
+          .executeTakeFirstOrThrow(),
+      ids: async () =>
+        (
+          await db
+            .selectFrom('attempt_events')
+            .select('client_event_id')
+            .where('attempt_id', '=', id)
+            .execute()
+        ).map((r) => r.client_event_id),
+      live: async () => (await as(c.owner).get(`/courses/${c.id}/live-attempts`)).body.items[0],
+    };
+  }
+
+  it('stores event 2000, only counts event 2001 and shows the limit to the teacher', async () => {
+    const a = await attemptWith(1999);
+    expect((await a.live()).eventLimitReached).toBe(false);
+    const last = leave();
+    expect((await a.post([last])).body).toEqual({ accepted: 1, duplicates: 0, notStored: 0 });
+    expect(await a.live()).toMatchObject({ eventLimitReached: true, exitCount: 2000 });
+
+    const over = leave();
+    const res = await a.post([over]);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ accepted: 0, duplicates: 0, notStored: 1 });
+    const ids = await a.ids();
+    expect(ids).toHaveLength(2000);
+    expect(ids).toContain(last.clientEventId);
+    expect(ids).not.toContain(over.clientEventId);
+  });
+
+  it('an exit after the limit still raises exit_count and away_ms', async () => {
+    const a = await attemptWith(2000);
+    await a.post([leave({ durationMs: 7000 }), leave({ type: 'screenshot', durationMs: null })]);
+    expect(await a.ids()).toHaveLength(2000);
+    expect(await a.totals()).toEqual({ exit_count: 2001, away_ms: 2_007_000 });
+    expect(await a.live()).toMatchObject({ exitCount: 2001, awayMs: 2_007_000 });
+  });
+
+  it('batch across the limit: the first 50 events are stored, all 100 are counted', async () => {
+    const a = await attemptWith(1950);
+    const batch = leaves(100);
+    const res = await a.post(batch);
+    const ids = await a.ids();
+    expect(ids).toHaveLength(2000);
+    const sent = batch.map((e) => e.clientEventId);
+    expect(sent.filter((id) => ids.includes(id))).toEqual(sent.slice(0, 50));
+    expect(res.body).toEqual({ accepted: 50, duplicates: 0, notStored: 50 });
+    expect(await a.totals()).toEqual({ exit_count: 2050, away_ms: 2_050_000 });
+  });
+
+  it('parallel batches never exceed the limit and lose no exits', async () => {
+    const a = await attemptWith(1950);
+    const all = await Promise.all(Array.from({ length: 5 }, () => a.post(leaves(40))));
+    expect(await a.ids()).toHaveLength(2000);
+    expect(all.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+    const sum = (/** @type {string} */ k) => all.reduce((n, r) => n + r.body[k], 0);
+    expect([sum('accepted'), sum('duplicates'), sum('notStored')]).toEqual([50, 0, 150]);
+    expect(await a.totals()).toEqual({ exit_count: 2150, away_ms: 2_150_000 });
+  });
+
+  it('repeated stored events are not counted again, before and after the limit', async () => {
+    const a = await attemptWith(1998);
+    const [x, y] = leaves(2);
+    const upper = { ...x, clientEventId: x.clientEventId.toUpperCase() };
+    expect((await a.post([x, upper])).body).toEqual({ accepted: 1, duplicates: 1, notStored: 0 });
+    await a.post([y]);
+    const z = leave();
+    expect((await a.post([upper, y, z, z])).body).toEqual({
+      accepted: 0,
+      duplicates: 3,
+      notStored: 1,
+    });
+    expect(await a.totals()).toEqual({ exit_count: 2001, away_ms: 2_001_000 });
   });
 });
 

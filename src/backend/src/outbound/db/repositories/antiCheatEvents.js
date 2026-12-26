@@ -8,14 +8,28 @@ import { PgRepository } from './base.js';
 /** @implements {IAntiCheatEventRepository} */
 export class PgAntiCheatEventRepository extends PgRepository {
   /**
-   * Події mock_test; повторна доставка за client_event_id не створює запису (SRS-FUN-38).
-   * Агрегат спроби перераховується з усіх подій: він зберігається після видалення подій за
-   * строком (SRS-FUN-49).
-   * @type {IAntiCheatEventRepository['insertEvents']}
+   * Кількість збережених подій спроби і ті з ids, що вже збережені (SRS-FUN-38).
+   * @type {IAntiCheatEventRepository['findKnown']}
    */
+  async findKnown(attemptId, ids) {
+    const row = await this.tx
+      .executor()
+      .selectFrom('attempt_events')
+      .select([
+        sql`count(*)::int`.as('stored'),
+        sql`coalesce(array_agg(client_event_id::text)
+          FILTER (WHERE client_event_id = ANY(${ids}::uuid[])), '{}')`.as('known'),
+      ])
+      .where('attempt_id', '=', attemptId)
+      .executeTakeFirstOrThrow();
+    return /** @type {any} */ (row);
+  }
+
+  /** @type {IAntiCheatEventRepository['insertEvents']} */
   async insertEvents(attemptId, events) {
-    const db = this.tx.executor();
-    const inserted = await db
+    if (!events.length) return [];
+    const inserted = await this.tx
+      .executor()
       .insertInto('attempt_events')
       .values(
         events.map((e) => ({
@@ -26,18 +40,26 @@ export class PgAntiCheatEventRepository extends PgRepository {
           duration_ms: e.durationMs ?? null,
         })),
       )
-      .onConflict((oc) => oc.columns(['attempt_id', 'client_event_id']).doNothing())
       .returning(['type', 'occurred_at', 'duration_ms'])
       .execute();
-    await sql`
-      UPDATE attempts SET
-        exit_count = least(32767, (SELECT count(*) FROM attempt_events
-                                   WHERE attempt_id = ${attemptId} AND type = 'app_background')),
-        away_ms = least(2147483647, (SELECT coalesce(sum(duration_ms), 0) FROM attempt_events
-                                     WHERE attempt_id = ${attemptId}))
-      WHERE id = ${attemptId}
-    `.execute(db);
     return /** @type {any} */ (inserted);
+  }
+
+  /**
+   * Агрегат mock_test зростає на нові події, також на незбережені понад межу, і не залежить від
+   * видалення подій за строком (SRS-FUN-39, SRS-FUN-49). Насичення — на межі типу стовпця.
+   * @type {IAntiCheatEventRepository['addTotals']}
+   */
+  async addTotals(attemptId, { exitCount, awayMs }) {
+    await this.tx
+      .executor()
+      .updateTable('attempts')
+      .set({
+        exit_count: sql`least(32767, exit_count + ${exitCount}::int)`,
+        away_ms: sql`least(2147483647, away_ms + ${awayMs}::bigint)`,
+      })
+      .where('id', '=', attemptId)
+      .execute();
   }
 
   /**

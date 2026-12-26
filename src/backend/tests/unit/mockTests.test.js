@@ -4,6 +4,7 @@
 // (SRS-FUN-43), щодобове видалення подій (SRS-FUN-49).
 import { describe, expect, it, vi } from 'vitest';
 import { jaccard, jaccardFilter } from '../../src/core/domain/jaccard.js';
+import { addDays } from '../../src/core/domain/sm2.js';
 import { kyivToday } from '../../src/core/modules/courses/index.js';
 import {
   batchRange,
@@ -327,7 +328,7 @@ describe('StubLlmClient mock_questions', () => {
 // ---------- старт спроби, події, видалення подій ----------
 
 describe('MockTestService.start (SRS-FUN-36)', () => {
-  const day = (/** @type {number} */ d) => kyivToday(new Date(Date.now() + d * 86_400_000));
+  const day = (/** @type {number} */ d) => addDays(kyivToday(new Date()), d);
   /** @param {{ role?: string | null, eventDate?: string, published?: boolean }} [o] */
   const start = (o = {}) => {
     const core = createTestCore({
@@ -393,6 +394,8 @@ describe('AntiCheatEventService.record mock_test (SRS-FUN-43)', () => {
         lockOwned: async () => ({ id: 'a', mode: 'mock_test', status: 'in_progress' }),
       },
       antiCheatEventRepository: {
+        findKnown: async () => ({ stored: 0, known: [] }),
+        addTotals: async () => {},
         insertEvents: async () => [
           { type: 'app_background', occurred_at: new Date(0), duration_ms: 1500 },
         ],
@@ -406,6 +409,7 @@ describe('AntiCheatEventService.record mock_test (SRS-FUN-43)', () => {
     ).toEqual({
       accepted: 1,
       duplicates: 1,
+      notStored: 0,
     });
     expect(seen).toHaveBeenCalledWith({
       attemptId: 'a',

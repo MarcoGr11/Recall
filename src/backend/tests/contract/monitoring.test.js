@@ -83,6 +83,7 @@ const SLICE = {
           correct: 3,
           exitCount: 1,
           awayMs: 12000,
+          eventLimitReached: false,
         },
       ],
     },

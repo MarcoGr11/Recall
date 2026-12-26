@@ -207,6 +207,12 @@ const toConfirmation = (
   confirmedAt: r.confirmed_at.toISOString(),
 });
 
+/**
+ * Найбільше збережених подій на спробу mock_test (SRS-FUN-38, SRS-NFR-SEC-08; рішення автора
+ * 26.12.2026). Понад межу зростають лише exit_count і away_ms.
+ */
+export const MAX_ATTEMPT_EVENTS = 2000;
+
 /** Події антисписування і агрегати exit_count, away_ms (SRS-FUN-37…39, 41). */
 export class AntiCheatEventService {
   /**
@@ -223,6 +229,8 @@ export class AntiCheatEventService {
   /**
    * mock_test — окремі події з дедуплікацією за clientEventId; daily_plan і practice — лише
    * накопичувальні totals (GAP-40). Поле, що не відповідає режиму, → 400; завершена спроба → 409.
+   * Після MAX_ATTEMPT_EVENTS нові події лише враховуються в агрегаті (notStored), відповідь — 200,
+   * щоб клієнт не повторював буфер. Блокування рядка спроби серіалізує паралельні пакети.
    * @param {string} userId @param {string} attemptId
    * @param {{ events?: { clientEventId: string, type: string, occurredAt: string,
    *   durationMs?: number | null }[], totals?: { exitCount: number, awayMs: number } }} batch
@@ -247,13 +255,30 @@ export class AntiCheatEventService {
       if (a.status !== 'in_progress') throw new DomainError('attempt-finished');
       if (!mock) {
         await this.deps.antiCheatEventRepository.raiseTotals(a.id, /** @type {any} */ (totals));
-        return { accepted: 0, duplicates: 0, added: null };
+        return { accepted: 0, duplicates: 0, notStored: 0, added: null };
       }
       const list = /** @type {NonNullable<typeof events>} */ (events);
-      const added = await this.deps.antiCheatEventRepository.insertEvents(a.id, list);
-      return { accepted: added.length, duplicates: list.length - added.length, added };
+      const repo = this.deps.antiCheatEventRepository;
+      // Нижній регістр — як PostgreSQL повертає uuid; повтор у межах пакета — теж дублікат.
+      const unique = new Map(list.map((e) => [e.clientEventId.toLowerCase(), e]));
+      const { stored, known } = await repo.findKnown(a.id, [...unique.keys()]);
+      for (const id of known) unique.delete(id);
+      const fresh = [...unique.values()];
+      const free = Math.max(0, MAX_ATTEMPT_EVENTS - stored);
+      const added = await repo.insertEvents(a.id, fresh.slice(0, free));
+      await repo.addTotals(a.id, {
+        exitCount: fresh.filter((e) => e.type === 'app_background').length,
+        awayMs: fresh.reduce((sum, e) => sum + (e.durationMs ?? 0), 0),
+      });
+      return {
+        accepted: added.length,
+        duplicates: list.length - fresh.length,
+        notStored: fresh.length - added.length,
+        added,
+      };
     });
-    // Нові події mock_test — у панель викладача поштучно (SRS-FUN-43, рішення 11.12.2026).
+    // Збережені події mock_test — у панель викладача поштучно (SRS-FUN-43, рішення 11.12.2026);
+    // понад межу — лише оновлений агрегат.
     this.deps.progressPublisher.emit('attempt.events', {
       attemptId,
       ...(result.added && {
@@ -264,7 +289,8 @@ export class AntiCheatEventService {
         })),
       }),
     });
-    return { accepted: result.accepted, duplicates: result.duplicates };
+    const { accepted, duplicates, notStored } = result;
+    return { accepted, duplicates, notStored };
   }
 
   /**
@@ -295,6 +321,7 @@ export class AntiCheatEventService {
         correct: r.correct,
         exitCount: r.exit_count,
         awayMs: r.away_ms,
+        eventLimitReached: r.event_count >= MAX_ATTEMPT_EVENTS,
       })),
     };
   }
@@ -303,7 +330,8 @@ export class AntiCheatEventService {
    * Зафіксований стан спроби для подій кімнат курсів (читається після COMMIT).
    * @param {string} attemptId
    */
-  liveState(attemptId) {
-    return this.deps.attemptRepository.liveState(attemptId);
+  async liveState(attemptId) {
+    const s = await this.deps.attemptRepository.liveState(attemptId);
+    return s && { ...s, event_limit_reached: s.event_count >= MAX_ATTEMPT_EVENTS };
   }
 }
