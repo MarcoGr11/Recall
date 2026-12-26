@@ -41,7 +41,22 @@
  * Видача access-токена (JWT HS256, §2.4); реалізація — поруч із JwtAuthMiddleware, яка його
  * перевіряє (спільні секрет, kid, iss, aud).
  * @typedef {object} IAccessTokenIssuer
- * @property {(userId: string) => string} issue
+ * @property {(userId: string, sessionId: string) => string} issue
+ *   sessionId — family_id сімейства refresh-токенів (claim `sid`)
+ */
+
+/**
+ * Користувач перевіреного access-токена; iat — секунди з дробовою частиною.
+ * @typedef {{ id: string, sessionId: string, iat: number, exp: number }} TokenUser
+ */
+
+/**
+ * Мітки анульованих сесій (SRS-NFR-SEC-01): access-токен не діє після виходу, скидання пароля і
+ * видалення облікового запису. Збій сховища не відхиляє запити і не є винятком (§2.4).
+ * @typedef {object} ISessionRevocations
+ * @property {(userId: string) => Promise<void>} revokeUser усі видані досі токени користувача
+ * @property {(sessionId: string) => Promise<void>} revokeSession одна сесія
+ * @property {(user: Pick<TokenUser, 'id' | 'sessionId' | 'iat'>) => Promise<boolean>} isRevoked
  */
 
 /**
@@ -172,7 +187,8 @@
  * Таблиці email_verification_tokens і password_reset_tokens.
  * @typedef {object} IEmailTokenRepository
  * @property {(kind: EmailTokenKind, t: { userId: string, tokenHash: Buffer, expiresAt: Date })
- *   => Promise<void>} replace Видаляє невикористані токени користувача і додає новий.
+ *   => Promise<void>} insert
+ * @property {(kind: EmailTokenKind, userId: string) => Promise<void>} deleteUnused
  * @property {(kind: EmailTokenKind, tokenHash: Buffer) => Promise<EmailTokenRow | undefined>} findForUpdate
  * @property {(kind: EmailTokenKind, id: string) => Promise<void>} markUsed
  */
@@ -680,6 +696,8 @@
  * @typedef {object} ICourseRooms
  * @property {(courseId: string) => void} closeCourse усі з'єднання залишають кімнату курсу
  * @property {(courseId: string, userId: string) => void} removeUser з'єднання користувача залишають кімнату
+ * @property {(userId: string) => void} disconnectUser auth.expired і розрив усіх з'єднань користувача
+ * @property {(sessionId: string) => void} disconnectSession те саме для з'єднань однієї сесії
  */
 
 /**
@@ -691,6 +709,7 @@
  * @property {IMailSender} mailSender
  * @property {ILogger} logger
  * @property {IAccessTokenIssuer} [accessTokenIssuer] Лише в Backend API.
+ * @property {ISessionRevocations} [sessionRevocations] Лише в Backend API.
  * @property {IFileStorage} fileStorage
  * @property {IPdfTextExtractor} pdfTextExtractor
  * @property {ILlmClient} [llmClient] Лише в Generation Worker.

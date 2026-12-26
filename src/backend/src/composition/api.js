@@ -12,6 +12,7 @@ import { createRateLimiters } from '../inbound/http/middleware/rateLimiters.js';
 import { startJobEventsListener } from '../inbound/queue/jobEventsListener.js';
 import { attachProgressGateway } from '../inbound/socket/progressGateway.js';
 import { RedisIdempotencyStore } from '../outbound/idempotency/redisIdempotencyStore.js';
+import { RedisSessionRevocations } from '../outbound/session/redisSessionRevocations.js';
 import { createRedis } from '../outbound/queue/bullmqJobQueue.js';
 import { createCourseRooms } from '../inbound/socket/courseRooms.js';
 import { buildAdapters, coreConfig, onShutdown } from './adapters.js';
@@ -36,6 +37,7 @@ const core = createCore(
     ...adapters,
     courseRooms,
     idempotencyStore: new RedisIdempotencyStore(redis),
+    sessionRevocations: new RedisSessionRevocations(redis, logger),
     accessTokenIssuer: createTokenIssuer(/** @type {any} */ (env)),
   },
   coreConfig(env),
@@ -48,6 +50,7 @@ const app = await createApp({
   verifyToken,
   limiters: createRateLimiters(redis),
   minAppVersion: env.MIN_APP_VERSION,
+  trustProxy: env.TRUST_PROXY,
   openapi: env.NODE_ENV === 'production' ? undefined : swaggerSpec(),
 });
 

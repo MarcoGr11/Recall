@@ -32,7 +32,7 @@ import {
   QUEUES,
 } from '../../src/outbound/queue/bullmqJobQueue.js';
 import { LocalFileStorage } from '../../src/outbound/storage/localFileStorage.js';
-import { TEST_ENV } from '../helpers/app.js';
+import { SESSION_ID, TEST_ENV } from '../helpers/app.js';
 import { fakeAdapters, TEST_CORE_CONFIG } from '../helpers/core.js';
 import { connect, freshSchema, TEST_REDIS_URL, truncateAll } from '../helpers/db.js';
 import { createUser } from '../helpers/factory.js';
@@ -124,7 +124,7 @@ function startWorker(llmClient = /** @type {any} */ (new StubLlmClient())) {
 
 /** @param {import('express').Express} app @param {string} userId */
 const as = (app, userId) => {
-  const auth = { Authorization: `Bearer ${issuer.issue(userId)}` };
+  const auth = { Authorization: `Bearer ${issuer.issue(userId, SESSION_ID)}` };
   return {
     get: (/** @type {string} */ p) => request(app).get(`/api/v1${p}`).set(auth),
     del: (/** @type {string} */ p) => request(app).delete(`/api/v1${p}`).set(auth),

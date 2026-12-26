@@ -58,7 +58,7 @@ Production-стек `docker/docker-compose.prod.yml` додає `caddy` (Reverse
 - Реалізація (07.12.2026): `docker/docker-compose.prod.yml` — цільова конфігурація; `docker-compose.yml` — середовище розробки: порти лише на 127.0.0.1 (PostgreSQL — 5433 на хості), Mailpit із самопідписаним сертифікатом для STARTTLS, сервіс `migrate` додатково заповнює демонстраційні дані ([[13-TBD відкриті питання]])
 - CI: dependency-cruiser перевіряє правило залежностей шарів і межі модулів
 - Reverse Proxy (Caddy): `request_body max_size 11MB`, стиснення відповідей `encode gzip`, журнал доступу без query-рядка; шлях `/health` назовні не публікується (healthcheck docker-compose звертається до backend у внутрішній мережі); статичні сторінки universal link віддаються з `Referrer-Policy: no-referrer` (додаються разом із мобільним клієнтом)
-- Backend API: `trust proxy` = 1 (довіра лише Reverse Proxy для `X-Forwarded-For`)
+- Backend API: `X-Forwarded-For` приймається лише від адрес змінної `TRUST_PROXY` (IP або CIDR через кому); у production — стала адреса Caddy `10.77.0.10` у мережі `edge` (`10.77.0.0/24`), без неї процес не запускається; у розробці порожня — заголовок ігнорується
 - Перевірка доступності — скрипт `docker/uptime/check.sh` у cron хоста раз на 5 хв, лист оператору після двох невдалих перевірок ([SRS-NFR-OBS-03](../srs.md#srs-nfr-obs-03)); ручні дії оператора і SQL-сценарії — [[15-Регламент оператора]]
 - Демонстрація і юзабіліті-тестування — локальне розгортання на ноутбуці автора з Mailpit для листів (рішення автора 25.11.2026, GAP-52)
 

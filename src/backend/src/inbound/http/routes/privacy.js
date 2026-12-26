@@ -9,6 +9,7 @@ export default [
     path: '/me/deletion',
     operationId: 'deleteMyAccount',
     access: authenticated(),
+    reauthenticates: true,
     schema: { body: z.object({ password: z.string().min(1).max(128) }).strict() },
     handler: (core) => async (req, res) => {
       await core.privacy.privacyService.deleteAccount(

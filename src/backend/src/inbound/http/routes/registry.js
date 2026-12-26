@@ -4,6 +4,7 @@ import { Router } from 'express';
 import { NotImplementedError } from '../../../core/errors/index.js';
 import { courseRoleGuard } from '../middleware/courseRoleGuard.js';
 import { jwtAuth } from '../middleware/jwtAuth.js';
+import { accountEmail } from '../middleware/rateLimiters.js';
 import { termsAccepted } from '../middleware/appVersion.js';
 import { upload } from '../middleware/upload.js';
 import { uuidParams, validate } from '../middleware/validation.js';
@@ -16,6 +17,8 @@ import { uuidParams, validate } from '../middleware/validation.js';
  * @property {import('./access.js').Access} access
  * @property {import('../middleware/rateLimiters.js').PublicLimit} [publicLimit]
  * @property {import('../middleware/rateLimiters.js').UserLimit} [limit] ліміт після UserRateLimiter
+ * @property {boolean} [reauthenticates] тіло містить поточний пароль: невірний пароль рахується
+ *   тими самими лічильниками, що й невдалий вхід (SRS-NFR-SEC-08)
  * @property {'pdf' | 'import'} [upload]
  * @property {boolean} [skipTerms] GET /me, PUT /me/terms-acceptance, POST /auth/logout (SRS-FUN-82)
  * @property {import('../middleware/validation.js').RequestSchema} [schema]
@@ -53,9 +56,11 @@ export function createApiRouter(routes, { core, verifyToken, limiters }) {
     const chain = [];
     if (r.publicLimit) chain.push(...limiters.public[r.publicLimit]);
     if (r.access.kind !== 'public') {
-      chain.push(jwtAuth(verifyToken), limiters.user);
+      chain.push(jwtAuth(verifyToken, core.identity.authService), limiters.user);
       if (r.limit) chain.push(...limiters.authenticated[r.limit]);
       if (!r.skipTerms) chain.push(termsAccepted(core.identity.authService));
+      if (r.reauthenticates)
+        chain.push(accountEmail(core.identity.authService), ...limiters.failedPassword);
     }
     if (r.access.kind === 'course')
       chain.push(courseRoleGuard(core.courses.accessPolicyService, r.access.roles));

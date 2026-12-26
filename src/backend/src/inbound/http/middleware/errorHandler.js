@@ -44,6 +44,7 @@ export const errorHandler = (logger) => (err, req, res, _next) => {
   const domain = toDomain(err);
   const type = domain?.type ?? 'internal-error';
   const [status, title] = PROBLEMS[type];
+  res.locals.problemType = type; // лічильники невдалих перевірок пароля (rateLimiters.js)
   const sub = /** @type {any} */ (req).user?.id;
 
   if (!domain) logger.error({ err }, 'unhandled error');
