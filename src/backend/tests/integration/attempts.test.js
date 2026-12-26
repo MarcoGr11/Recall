@@ -622,6 +622,20 @@ describe('anti-cheat events (SRS-FUN-37…39, GAP-40)', () => {
       .executeTakeFirstOrThrow();
     expect(row).toEqual({ exit_count: 1, away_ms: 4000 });
 
+    // Зміщення понад ±15:59 PostgreSQL не приймає: подію збережено в UTC (SEC-01).
+    const far = {
+      clientEventId: crypto.randomUUID(),
+      type: 'screenshot',
+      occurredAt: '2026-12-26T10:00:00+16:00',
+    };
+    expect((await post({ events: [far] })).body).toEqual({ accepted: 1, duplicates: 0 });
+    const saved = await db
+      .selectFrom('attempt_events')
+      .select('occurred_at')
+      .where('client_event_id', '=', far.clientEventId)
+      .executeTakeFirstOrThrow();
+    expect(saved.occurred_at.toISOString()).toBe('2026-12-25T18:00:00.000Z');
+
     await as(c.student).post(`/attempts/${mock}/completion`);
     expect((await post({ events: [shot] })).body.type).toBe('/problems/attempt-finished');
     const result = await as(c.student).get(`/attempts/${mock}`);

@@ -37,7 +37,8 @@ export const signToken = (claims = {}, options = {}) =>
  *   testDeliveryService?: Record<string, Function>, masteryService?: Record<string, Function>,
  *   mockTestService?: Record<string, Function>, privacyService?: Record<string, Function>,
  *   antiCheatEventService?: Record<string, Function>, dailyPlanPrioritizer?: Record<string, Function>,
- *   limiters?: import('../../src/inbound/http/middleware/rateLimiters.js').RateLimiters }} [options]
+ *   limiters?: import('../../src/inbound/http/middleware/rateLimiters.js').RateLimiters,
+ *   logger?: import('pino').Logger }} [options]
  */
 export async function createTestApp({
   role = 'owner',
@@ -60,6 +61,7 @@ export async function createTestApp({
   health,
   minAppVersion = '1.0.0',
   routes,
+  logger = createLogger({ name: 'test', level: 'silent' }),
 } = {}) {
   const core = /** @type {any} */ ({
     identity: {
@@ -93,7 +95,7 @@ export async function createTestApp({
   });
   return createApp({
     core,
-    logger: createLogger({ name: 'test', level: 'silent' }),
+    logger,
     verifyToken: createTokenVerifier(/** @type {any} */ (TEST_ENV)),
     limiters: limiters ?? createRateLimiters(null),
     minAppVersion,

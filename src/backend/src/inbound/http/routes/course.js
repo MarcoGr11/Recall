@@ -2,10 +2,11 @@
 // схеми тіла і query за docs/api/openapi.yaml (CourseCreate, InviteCodeCreate, …).
 import { z } from 'zod';
 import { DomainError } from '../../../core/errors/index.js';
-import { pageQuery } from '../middleware/validation.js';
+import { YEAR_2000_2099, YEAR_MESSAGE, pageQuery } from '../middleware/validation.js';
 import { authenticated, requireCourseRole } from './access.js';
 
 const title = z.string().min(1).max(200);
+const eventDate = z.iso.date().regex(YEAR_2000_2099, YEAR_MESSAGE);
 const position = z.int().min(1).max(500);
 const eventType = z.enum(['current', 'module', 'credit', 'exam']);
 const topicIds = z
@@ -250,7 +251,7 @@ export default [
     operationId: 'createControlEvent',
     access: requireCourseRole('owner', 'co_instructor'),
     schema: {
-      body: z.object({ type: eventType, title, eventDate: z.iso.date(), topicIds }).strict(),
+      body: z.object({ type: eventType, title, eventDate, topicIds }).strict(),
     },
     handler: (core) => async (req, res) => {
       res
@@ -268,7 +269,7 @@ export default [
         .object({
           type: eventType.optional(),
           title: title.optional(),
-          eventDate: z.iso.date().optional(),
+          eventDate: eventDate.optional(),
           topicIds: topicIds.optional(),
         })
         .strict()
