@@ -42,13 +42,15 @@
  * Видача access-токена (JWT HS256, §2.4); реалізація — поруч із JwtAuthMiddleware, яка його
  * перевіряє (спільні секрет, kid, iss, aud).
  * @typedef {object} IAccessTokenIssuer
- * @property {(userId: string, sessionId: string) => string} issue
- *   sessionId — family_id сімейства refresh-токенів (claim `sid`)
+ * @property {(userId: string, sessionId: string, termsVersion?: string) => string} issue
+ *   sessionId — family_id сімейства refresh-токенів (claim `sid`), termsVersion — прийнята
+ *   версія умов використання (claim `tv`)
  */
 
 /**
  * Користувач перевіреного access-токена; iat — секунди з дробовою частиною.
- * @typedef {{ id: string, sessionId: string, iat: number, exp: number }} TokenUser
+ * @typedef {{ id: string, sessionId: string, termsVersion?: string, iat: number,
+ *   exp: number }} TokenUser
  */
 
 /**

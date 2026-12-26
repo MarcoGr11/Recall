@@ -393,8 +393,8 @@ describe('Argon2id rehash, failed-login limit in Redis, terms, deleted account',
 
   it('newer terms version → 403 except GET /me, PUT terms, logout; acceptance unlocks', async () => {
     await registerAndVerify();
-    const { accessToken } = await login();
     await db.updateTable('users').set({ terms_version: '2025-01' }).execute();
+    const { accessToken } = await login(); // токен з попередньою версією умов
     const courses = await api().get('/api/v1/courses').set(bearer(accessToken));
     expect(courses.body.type).toBe('/problems/terms-not-accepted');
     const me = await api().get('/api/v1/me').set(bearer(accessToken));

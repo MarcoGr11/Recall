@@ -238,13 +238,22 @@ describe('AuthService.login (SRS-FUN-02)', () => {
 });
 
 describe('AuthService terms of use (SRS-FUN-82)', () => {
+  it('current version in the token → no database query (BR-25)', async () => {
+    const { service, deps } = setup();
+    deps.userRepository.findById.mockClear();
+    await service.assertTermsAccepted({ id: 'u1', termsVersion: TERMS_VERSION });
+    expect(deps.userRepository.findById).not.toHaveBeenCalled();
+    await service.assertTermsAccepted({ id: 'u1', termsVersion: '2025-01' }); // прийнято пізніше
+    expect(deps.userRepository.findById).toHaveBeenCalledOnce();
+  });
+
   it('older accepted version → 403 terms-not-accepted; deleted user → 401', async () => {
     const { service, row } = setup({ terms_version: '2025-01' });
-    await expect(service.assertTermsAccepted('u1')).rejects.toMatchObject({
+    await expect(service.assertTermsAccepted({ id: 'u1' })).rejects.toMatchObject({
       type: 'terms-not-accepted',
     });
     row.id = /** @type {any} */ (undefined);
-    await expect(service.assertTermsAccepted('u1')).rejects.toMatchObject({
+    await expect(service.assertTermsAccepted({ id: 'u1' })).rejects.toMatchObject({
       type: 'unauthorized',
     });
   });

@@ -101,39 +101,37 @@ export class PgQuestionReadRepository extends PgRepository {
 
   /**
    * Порядок SRS-FUN-59: спершу з неправильною відповіддю студента (без voided), далі за
-   * зростанням часу останньої видачі, ще не видані — першими; далі id.
+   * зростанням часу останньої видачі, ще не видані — першими; далі id. Історія студента
+   * збирається один раз від його спроб: з'єднання answers за (attempt_id, question_id) не
+   * сканує відповіді інших користувачів (BR-24).
    * @template {import('kysely').SelectQueryBuilder<any, any, any>} Q @param {Q} query @param {string} userId
    * @returns {Q}
    */
   #byNeed(query, userId) {
-    const mine = (/** @type {any} */ eb) =>
-      eb
-        .selectFrom('attempt_questions as aq')
-        .innerJoin('attempts as at', 'at.id', 'aq.attempt_id')
-        .whereRef('aq.question_id', '=', 'q.id')
-        .where('at.user_id', '=', userId);
     return /** @type {Q} */ (
       query
-        .orderBy(
+        .leftJoin(
           (/** @type {any} */ eb) =>
-            eb.exists(
-              mine(eb)
-                .innerJoin('answers as an', (/** @type {any} */ j) =>
-                  j
-                    .onRef('an.attempt_id', '=', 'aq.attempt_id')
-                    .onRef('an.question_id', '=', 'aq.question_id'),
-                )
-                .where('an.is_correct', '=', false)
-                .where('an.voided', '=', false)
-                .select(sql.lit(1).as('one')),
-            ),
-          'desc',
+            eb
+              .selectFrom('attempts as at')
+              .innerJoin('attempt_questions as aq', 'aq.attempt_id', 'at.id')
+              .leftJoin('answers as an', (/** @type {any} */ j) =>
+                j
+                  .onRef('an.attempt_id', '=', 'aq.attempt_id')
+                  .onRef('an.question_id', '=', 'aq.question_id'),
+              )
+              .where('at.user_id', '=', userId)
+              .groupBy('aq.question_id')
+              .select([
+                'aq.question_id',
+                sql`max(at.started_at)`.as('issued_at'),
+                sql`bool_or(NOT an.is_correct AND NOT an.voided)`.as('wrong'),
+              ])
+              .as('mine'),
+          (/** @type {any} */ j) => j.onRef('mine.question_id', '=', 'q.id'),
         )
-        .orderBy(
-          (/** @type {any} */ eb) =>
-            mine(eb).select((/** @type {any} */ s) => s.fn.max('at.started_at').as('t')),
-          sql`asc nulls first`,
-        )
+        .orderBy(sql`coalesce(mine.wrong, false)`, 'desc')
+        .orderBy('mine.issued_at', (/** @type {any} */ ob) => ob.asc().nullsFirst())
         .orderBy('q.id')
     );
   }

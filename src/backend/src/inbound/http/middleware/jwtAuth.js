@@ -34,7 +34,13 @@ export function createTokenVerifier(env) {
         !payload.exp
       )
         throw new Error('missing claims');
-      return { id: payload.sub, sessionId: payload.sid, iat: payload.iat, exp: payload.exp };
+      return {
+        id: payload.sub,
+        sessionId: payload.sid,
+        termsVersion: payload.tv,
+        iat: payload.iat,
+        exp: payload.exp,
+      };
     } catch {
       throw new DomainError('unauthorized');
     }
@@ -43,21 +49,26 @@ export function createTokenVerifier(env) {
 
 /**
  * Видача access-токена (IAccessTokenIssuer): HS256, kid поточного секрету, sub, iss, aud, iat,
- * exp = 15 хв (SRS-NFR-SEC-01), sid — сесія. iat має дробову частину секунди: токен, виданий у ту
+ * exp = 15 хв (SRS-NFR-SEC-01), sid — сесія,
+ * tv — прийнята версія умов (SRS-FUN-82, необов'язковий). iat має дробову частину секунди: токен, виданий у ту
  * саму секунду після анулювання сесій, відрізняється від виданого до нього. Ті самі параметри перевіряє createTokenVerifier.
  * @param {{ JWT_SECRET: string, JWT_KID: string, JWT_ISSUER: string, JWT_AUDIENCE: string }} env
  * @returns {import('../../../core/ports/index.js').IAccessTokenIssuer}
  */
 export const createTokenIssuer = (env) => ({
-  issue: (userId, sessionId) =>
-    jwt.sign({ sid: sessionId, iat: Date.now() / 1000 }, env.JWT_SECRET, {
-      algorithm: 'HS256',
-      subject: userId,
-      expiresIn: 900,
-      issuer: env.JWT_ISSUER,
-      audience: env.JWT_AUDIENCE,
-      keyid: env.JWT_KID,
-    }),
+  issue: (userId, sessionId, termsVersion) =>
+    jwt.sign(
+      { sid: sessionId, ...(termsVersion && { tv: termsVersion }), iat: Date.now() / 1000 },
+      env.JWT_SECRET,
+      {
+        algorithm: 'HS256',
+        subject: userId,
+        expiresIn: 900,
+        issuer: env.JWT_ISSUER,
+        audience: env.JWT_AUDIENCE,
+        keyid: env.JWT_KID,
+      },
+    ),
 });
 
 /**

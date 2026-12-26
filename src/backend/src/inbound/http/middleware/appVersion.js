@@ -30,5 +30,5 @@ export function appVersion(minVersion) {
  * @returns {import('express').RequestHandler}
  */
 export const termsAccepted = (authService) => (req, _res, next) => {
-  authService.assertTermsAccepted(/** @type {any} */ (req).user.id).then(() => next(), next);
+  authService.assertTermsAccepted(/** @type {any} */ (req).user).then(() => next(), next);
 };

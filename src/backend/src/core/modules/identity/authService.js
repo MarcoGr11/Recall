@@ -117,7 +117,7 @@ export class AuthService {
     if (needsRehash)
       await this.deps.userRepository.setPasswordHash(user.id, await hashPassword(password));
     const pair = await this.deps.transactionManager.run(() =>
-      this.#issue(user.id, randomUUID(), new Date(Date.now() + REFRESH_TTL)),
+      this.#issue(user, randomUUID(), new Date(Date.now() + REFRESH_TTL)),
     );
     return pair.body;
   }
@@ -151,9 +151,9 @@ export class AuthService {
       }
       if (row.expires_at.getTime() <= Date.now())
         return { error: /** @type {const} */ ('unauthorized') };
-      if (!(await this.deps.userRepository.findById(row.user_id)))
-        return { error: /** @type {const} */ ('unauthorized') };
-      const pair = await this.#issue(row.user_id, row.family_id, row.expires_at);
+      const user = await this.deps.userRepository.findById(row.user_id);
+      if (!user) return { error: /** @type {const} */ ('unauthorized') };
+      const pair = await this.#issue(user, row.family_id, row.expires_at);
       await tokens.markRotated(row.id, pair.refreshTokenId);
       return { pair };
     });
@@ -258,12 +258,14 @@ export class AuthService {
 
   /**
    * Перевірка прийняття поточної версії умов використання (SRS-FUN-82) → terms-not-accepted;
-   * видалений обліковий запис → 401.
-   * @param {string} userId
+   * видалений обліковий запис → 401. Поточна версія в claim `tv` токена — без запиту до БД
+   * (BR-25); інакше — за БД, тому прийняття умов діє і для токена, виданого до нього.
+   * @param {{ id: string, termsVersion?: string }} tokenUser
    * @returns {Promise<void>}
    */
-  async assertTermsAccepted(userId) {
-    const user = await this.#currentUser(userId);
+  async assertTermsAccepted({ id, termsVersion }) {
+    if (termsVersion === TERMS_VERSION) return;
+    const user = await this.#currentUser(id);
     if (user.terms_version !== TERMS_VERSION) throw new DomainError('terms-not-accepted');
   }
 
@@ -300,13 +302,16 @@ export class AuthService {
     return user;
   }
 
-  /** @param {string} userId @param {string} familyId @param {Date} expiresAt */
-  async #issue(userId, familyId, expiresAt) {
+  /**
+   * @param {{ id: string, terms_version: string }} user
+   * @param {string} familyId @param {Date} expiresAt
+   */
+  async #issue(user, familyId, expiresAt) {
     const issuer = this.deps.accessTokenIssuer;
     if (!issuer) throw new Error('accessTokenIssuer is not configured');
     const { token, hash } = newToken();
     const refreshTokenId = await this.deps.refreshTokenRepository.insert({
-      userId,
+      userId: user.id,
       familyId,
       tokenHash: hash,
       expiresAt,
@@ -315,7 +320,7 @@ export class AuthService {
       refreshTokenId,
       body: {
         tokenType: /** @type {const} */ ('Bearer'),
-        accessToken: issuer.issue(userId, familyId),
+        accessToken: issuer.issue(user.id, familyId, user.terms_version),
         expiresIn: 900,
         refreshToken: token,
         refreshExpiresIn: 2592000,
