@@ -41,13 +41,23 @@ Production-стек `docker/docker-compose.prod.yml` додає `caddy` (Reverse
 
 Параметри (оновлено 24.11.2026, [ADR-001](../adr/0001-choice-of-technology.md), підрозділ 2.8 [2_design.md](../2_design.md)): 3 спроби загалом із затримками 5 с і 10 с, для HTTP 429 — не менше значення retry-after; SDK Anthropic з `maxRetries: 0`; неповторювані помилки (400, 401, 403, порожній текст джерела, вичерпаний добовий бюджет) і третя невдала спроба переводять задачу в стан dead (dead-letter queue); не більше 2 задач одночасно.
 
-Черга `maintenance` (оновлено 24.11.2026, підрозділи 2.1.1 і 2.3.2 [2_design.md](../2_design.md)): щохвилини — завершення прострочених спроб (перелік `expiredAttemptIds` у результаті задачі для подій у Backend API) і повторна постановка задач generation_jobs у стані queued, старших за 1 хв; щодоби — видалення подій антисписування пробних тестів за строком (для daily_plan і practice подій немає — лише агрегат у `attempts`, рішення 25.11.2026).
+Черга `maintenance` (оновлено 24.11.2026, підрозділи 2.1.1 і 2.3.2 [2_design.md](../2_design.md)): щохвилини — завершення прострочених спроб (перелік `expiredAttemptIds` у результаті задачі для подій у Backend API) і узгодження незавершених generation_jobs з чергою (оновлено 26.12.2026, підрозділ 2.8.3): вичерпані чергою → dead `worker-lost`, решта ставиться повторно з тим самим jobId; щодоби — видалення подій антисписування пробних тестів за строком (для daily_plan і practice подій немає — лише агрегат у `attempts`, рішення 25.11.2026).
+
+Витрати на межі доби (відоме обмеження, [SRS-NFR-COST-02](../srs.md#srs-nfr-cost-02)): вартість задачі зараховується до доби UTC її створення. Задачі, що перейшли через 00:00 UTC, показує запит:
+
+```sql
+SELECT (finished_at AT TIME ZONE 'UTC')::date AS day, count(*), sum(cost_usd)
+  FROM generation_jobs
+ WHERE (finished_at AT TIME ZONE 'UTC')::date > (created_at AT TIME ZONE 'UTC')::date
+ GROUP BY 1 ORDER BY 1 DESC;
+```
 
 ## Конфігурація docker-compose (цільова, [ADR-002](../adr/0002-modular-monolith.md))
 
 - Обмеження ресурсів: Backend API 1,5 vCPU / 768 МБ, Generation Worker 1 vCPU / 512 МБ, PostgreSQL 1 vCPU / 2 ГБ, Redis 0,25 vCPU / 256 МБ, Reverse Proxy 0,25 vCPU / 128 МБ
 - Одноразовий сервіс `migrate` (Kysely Migrator) запускається до backend і worker (`depends_on: condition: service_completed_successfully`); міграції сумісні з попередньою версією коду
 - `UV_THREADPOOL_SIZE=4` для Backend API (Argon2id); вилучення тексту PDF — у `worker_threads`
+- `stop_grace_period: 75s` для worker (26.12.2026): виклик Claude API триває до 60 с, а типові 10 с Docker обривали його — задача виконувалася вдруге з подвійною вартістю
 - Healthcheck: backend — PostgreSQL (стан Redis у полі `queue`), worker — PostgreSQL і Redis; кожна залежність, що не відповіла за 1 с, вважається недоступною, тому 503 повертається в межах тайм-ауту healthcheck (3 с); контейнери зі статусом unhealthy автоматично не перезапускаються (поза MVP)
 - Пул з'єднань PostgreSQL (оновлено 11.12.2026, підрозділ 2.5.1 [2_design.md](../2_design.md)): очікування з'єднання — 2 с, `statement_timeout` — 5 с, `query_timeout` — 6 с (найважчий запит — 81 мс на 540 тис. відповідей); розрив простою з'єднання з боку PostgreSQL (перезапуск, `pg_terminate_backend`) записується в журнал і не завершує процес backend і worker; тимчасові збої PostgreSQL — 503 з `Retry-After: 2`; сервіс `migrate` працює без тайм-аутів запитів
 - Backup Job: щоденний pg_dump і архів тому File Storage, зашифровані утилітою `age`, на окремий фізичний носій, зберігання 7 днів

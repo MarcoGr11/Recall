@@ -201,4 +201,8 @@ export function forwardGenerationEvents(io, { core, logger }) {
     });
   core.monitoring.progressPublisher.on('generation.completed', forward);
   core.monitoring.progressPublisher.on('generation.failed', forward);
+  // Задачі, які узгодження з чергою перевело в dead (BR-19).
+  core.monitoring.progressPublisher.on('maintenance.completed', ({ result }) =>
+    (result?.deadGenerationJobs ?? []).forEach((/** @type {string} */ jobId) => forward({ jobId })),
+  );
 }

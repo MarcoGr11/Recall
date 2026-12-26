@@ -496,8 +496,13 @@ describe('time limit and maintenance (SRS-FUN-15)', () => {
     expect(await tick('maintenance-minutely')).toEqual({
       expiredAttemptIds: [late],
       requeuedJobs: 0,
+      deadGenerationJobs: [],
     });
-    expect(await tick('maintenance-minutely')).toEqual({ expiredAttemptIds: [], requeuedJobs: 0 });
+    expect(await tick('maintenance-minutely')).toEqual({
+      expiredAttemptIds: [],
+      requeuedJobs: 0,
+      deadGenerationJobs: [],
+    });
 
     expect(await attemptStatus(db, late)).toBe('expired');
     expect(await attemptStatus(db, fresh)).toBe('in_progress');

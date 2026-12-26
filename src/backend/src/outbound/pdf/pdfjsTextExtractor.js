@@ -17,24 +17,27 @@ export class PdfjsTextExtractor {
     this.memoryMb = memoryMb;
   }
 
-  /** @param {string} path */
-  async extract(path) {
+  /** @param {string} path @param {number} [maxPages] */
+  async extract(path, maxPages) {
     if (this.#active >= this.concurrency)
       await new Promise((r) => this.#waiting.push(() => r(undefined)));
     this.#active += 1;
     try {
-      return await this.#run(path);
+      return await this.#run(path, maxPages);
     } finally {
       this.#active -= 1;
       this.#waiting.shift()?.();
     }
   }
 
-  /** @param {string} path @returns {Promise<import('../../core/ports/index.js').PdfText>} */
-  #run(path) {
+  /**
+   * @param {string} path @param {number} [maxPages]
+   * @returns {Promise<import('../../core/ports/index.js').PdfText>}
+   */
+  #run(path, maxPages) {
     return new Promise((resolve, reject) => {
       const worker = new Worker(WORKER_URL, {
-        workerData: { path },
+        workerData: { path, maxPages },
         resourceLimits: { maxOldGenerationSizeMb: this.memoryMb },
       });
       const timer = setTimeout(() => {
