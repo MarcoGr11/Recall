@@ -697,6 +697,16 @@
  */
 
 /**
+ * Остаточне очищення видалених курсів (SRS-FUN-66, BR-12).
+ * @typedef {object} ICoursePurgeRepository
+ * @property {(before: Date, limit: number) => Promise<string[]>} listDeletedBefore
+ *   курси, видалені раніше before, найдавніші першими
+ * @property {(courseId: string) => Promise<string[]>} storageKeys файли лекцій і зразків курсу
+ * @property {(courseId: string) => Promise<void>} purge
+ *   усі рядки курсу порціями; безпечно повторити; audit_log і users не змінюються
+ */
+
+/**
  * Кімнати курсів Socket.io (SRS-FUN-66, SRS-FUN-67): виклик — після COMMIT.
  * @typedef {object} ICourseRooms
  * @property {(courseId: string) => void} closeCourse усі з'єднання залишають кімнату курсу
@@ -722,6 +732,7 @@
  * @property {IRefreshTokenRepository} refreshTokenRepository
  * @property {IEmailTokenRepository} emailTokenRepository
  * @property {ICourseRepository} courseRepository
+ * @property {ICoursePurgeRepository} coursePurgeRepository
  * @property {IAttemptRepository} attemptRepository
  * @property {IReviewStateRepository} reviewStateRepository
  * @property {IQuestionReadRepository} questionReadRepository

@@ -45,7 +45,8 @@ describe('recall_worker', () => {
     );
   });
 
-  it('cannot delete domain data outside attempt_events', async () => {
-    await expect(db.worker.deleteFrom('questions').execute()).rejects.toThrow(/permission denied/);
+  it('cannot delete accounts or change the audit log (BR-12)', async () => {
+    for (const table of ['users', 'refresh_tokens', 'audit_log'])
+      await expect(db.worker.deleteFrom(table).execute()).rejects.toThrow(/permission denied/);
   });
 });

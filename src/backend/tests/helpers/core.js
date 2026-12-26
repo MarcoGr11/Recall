@@ -33,6 +33,7 @@ export function fakeAdapters(/** @type {Record<string, unknown>} */ overrides = 
     refreshTokenRepository: repo,
     emailTokenRepository: repo,
     courseRepository: repo,
+    coursePurgeRepository: { listDeletedBefore: async () => [] },
     attemptRepository: repo,
     reviewStateRepository: repo,
     questionReadRepository: repo,

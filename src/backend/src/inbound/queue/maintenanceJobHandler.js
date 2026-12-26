@@ -3,7 +3,8 @@
 // чергою (ADR-001, BR-19); результат expiredAttemptIds і deadGenerationJobs передає
 // JobEventsListener у ProgressPublisher процесу Backend API.
 // Щодоби о 03:00 (Europe/Kyiv) — видалення подій антисписування mock_test за строком
-// зберігання (SRS-FUN-49); агрегати спроб зберігаються.
+// зберігання (SRS-FUN-49; агрегати спроб зберігаються) і остаточне очищення курсів, видалених
+// понад 30 днів тому (SRS-FUN-66).
 import { requestContext } from '../../config/logger.js';
 
 export const SCHEDULES = /** @type {const} */ ({
@@ -14,7 +15,8 @@ export const SCHEDULES = /** @type {const} */ ({
 /**
  * @param {{ core: import('../../composition/createCore.js').Core, logger: import('pino').Logger }} deps
  * @returns {(job: import('bullmq').Job) => Promise<{ expiredAttemptIds: string[], requeuedJobs?: number,
- *   deadGenerationJobs?: string[], purgedEvents?: number }>}
+ *   deadGenerationJobs?: string[], purgedEvents?: number,
+ *   purgedCourses?: number }>}
  */
 export const createMaintenanceJobHandler =
   ({ core, logger }) =>
@@ -23,7 +25,9 @@ export const createMaintenanceJobHandler =
       if (job.name === SCHEDULES.daily.id) {
         const purgedEvents = await core.monitoring.antiCheatEventService.purgeExpired();
         logger.info({ count: purgedEvents }, 'expired anti-cheating events deleted');
-        return { expiredAttemptIds: [], purgedEvents };
+        const purgedCourses = await core.courses.courseService.purgeDeleted();
+        logger.info({ count: purgedCourses }, 'deleted courses purged');
+        return { expiredAttemptIds: [], purgedEvents, purgedCourses };
       }
       if (job.name !== SCHEDULES.minutely.id) return { expiredAttemptIds: [] };
       const expiredAttemptIds = await core.testing.attemptService.expireOverdue();

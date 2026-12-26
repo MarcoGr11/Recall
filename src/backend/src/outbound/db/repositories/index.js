@@ -4,6 +4,7 @@ import { PgRefreshTokenRepository } from './refreshTokens.js';
 import { PgEmailTokenRepository } from './emailTokens.js';
 import { PgAuditLogRepository } from './auditLog.js';
 import { PgCourseRepository } from './courses.js';
+import { PgCoursePurgeRepository } from './coursePurge.js';
 import { PgAttemptRepository } from './attempts.js';
 import { PgReviewStateRepository } from './reviewStates.js';
 import { PgQuestionReadRepository } from './questionsRead.js';
@@ -16,6 +17,7 @@ export {
   PgAntiCheatEventRepository,
   PgAttemptRepository,
   PgAuditLogRepository,
+  PgCoursePurgeRepository,
   PgCourseRepository,
   PgEmailTokenRepository,
   PgGenerationJobRepository,
@@ -34,6 +36,7 @@ export function createRepositories(tx) {
     refreshTokenRepository: new PgRefreshTokenRepository(tx),
     emailTokenRepository: new PgEmailTokenRepository(tx),
     courseRepository: new PgCourseRepository(tx),
+    coursePurgeRepository: new PgCoursePurgeRepository(tx),
     attemptRepository: new PgAttemptRepository(tx),
     reviewStateRepository: new PgReviewStateRepository(tx),
     questionReadRepository: new PgQuestionReadRepository(tx),
