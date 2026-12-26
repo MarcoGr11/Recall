@@ -3,7 +3,6 @@
 // припиняють дію access-токена і з'єднань; невірний пароль рахується лічильниками входу.
 import { createServer } from 'node:http';
 import { io as connectClient } from 'socket.io-client';
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCore } from '../../src/composition/createCore.js';
 import { createLogger } from '../../src/config/logger.js';
@@ -21,6 +20,7 @@ import { PgTransactionManager } from '../../src/outbound/db/transactionManager.j
 import { createRedis } from '../../src/outbound/queue/bullmqJobQueue.js';
 import { RedisSessionRevocations } from '../../src/outbound/session/redisSessionRevocations.js';
 import { TEST_ENV } from '../helpers/app.js';
+import { request } from '../helpers/contract.js';
 import { fakeAdapters, TEST_CORE_CONFIG } from '../helpers/core.js';
 import {
   connect,

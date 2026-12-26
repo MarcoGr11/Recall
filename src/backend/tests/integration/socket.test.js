@@ -4,7 +4,6 @@
 // або видалення курсу, auth.expired за строком токена, ліміт подій клієнта.
 import { createServer } from 'node:http';
 import { io as connectClient } from 'socket.io-client';
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCore } from '../../src/composition/createCore.js';
 import { createLogger } from '../../src/config/logger.js';
@@ -20,6 +19,7 @@ import { createRepositories } from '../../src/outbound/db/repositories/index.js'
 import { PgTransactionManager } from '../../src/outbound/db/transactionManager.js';
 import { createRedis } from '../../src/outbound/queue/bullmqJobQueue.js';
 import { signToken, TEST_ENV } from '../helpers/app.js';
+import { request } from '../helpers/contract.js';
 import { fakeAdapters, TEST_CORE_CONFIG } from '../helpers/core.js';
 import { connect, freshSchema, TEST_REDIS_URL, truncateAll } from '../helpers/db.js';
 import {

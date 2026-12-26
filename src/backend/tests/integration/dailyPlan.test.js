@@ -3,7 +3,6 @@
 // план → старт daily_plan → відповіді → завершення → ReviewState → стан completed → наступний день;
 // причини порожнього плану, список підтримки, Avail (SRS-FUN-20, SRS-FUN-21, SRS-FUN-36,
 // SRS-FUN-50, SRS-FUN-58; VER-11).
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCore } from '../../src/composition/createCore.js';
 import { createLogger } from '../../src/config/logger.js';
@@ -19,6 +18,7 @@ import { createRepositories } from '../../src/outbound/db/repositories/index.js'
 import { PgTransactionManager } from '../../src/outbound/db/transactionManager.js';
 import { createRedis } from '../../src/outbound/queue/bullmqJobQueue.js';
 import { SESSION_ID, TEST_ENV } from '../helpers/app.js';
+import { request } from '../helpers/contract.js';
 import { fakeAdapters, TEST_CORE_CONFIG } from '../helpers/core.js';
 import { connect, freshSchema, TEST_REDIS_URL, truncateAll } from '../helpers/db.js';
 import {

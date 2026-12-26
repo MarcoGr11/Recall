@@ -126,6 +126,19 @@ describe('BudgetGuard (SRS-NFR-COST-02)', () => {
     );
   });
 
+  it.each([
+    ['daily limit', { dailyCost: 1.976 }, { dailyCost: 1.9761 }], // 1,976 + 0,024 = 2
+    ['course quota', { courseCost: 0.476 }, { courseCost: 0.4761 }], // 0,476 + 0,024 = 0,5
+  ])(
+    'cost plus reserve equal to the %s is allowed, above it is not (BR-27)',
+    async (_n, at, above) => {
+      await expect(guard(at).assertWithinBudget('c', 1, now)).resolves.toBeUndefined();
+      await expect(guard(above).assertWithinBudget('c', 1, now)).rejects.toMatchObject({
+        type: 'budget-exceeded',
+      });
+    },
+  );
+
   it('reports cost plus reserve and the next 00:00 UTC (SRS-FUN-75)', async () => {
     expect(
       await guard({ dailyCost: 0.4123, dailyActive: 2, courseCost: 0.1, courseActive: 1 }).status(

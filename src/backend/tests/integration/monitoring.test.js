@@ -5,7 +5,6 @@
 // (SRS-FUN-47, SRS-FUN-68), експорт CSV (SRS-FUN-74). Замір p95 — tests/perf/heatmap.perf.js.
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCore } from '../../src/composition/createCore.js';
 import { createLogger } from '../../src/config/logger.js';
@@ -19,6 +18,7 @@ import { createRepositories } from '../../src/outbound/db/repositories/index.js'
 import { PgTransactionManager } from '../../src/outbound/db/transactionManager.js';
 import { createRedis } from '../../src/outbound/queue/bullmqJobQueue.js';
 import { SESSION_ID, TEST_ENV } from '../helpers/app.js';
+import { request } from '../helpers/contract.js';
 import { fakeAdapters, TEST_CORE_CONFIG } from '../helpers/core.js';
 import { freshSchema, TEST_DB, TEST_REDIS_URL, truncateAll } from '../helpers/db.js';
 import {
