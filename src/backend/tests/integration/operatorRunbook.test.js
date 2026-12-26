@@ -1,14 +1,24 @@
 // SQL-сценарії регламенту оператора (docs/engineering/15) виконуються дослівно з документа на
 // справжній схемі роллю recall_migrator: зміна схеми, після якої запит регламенту не працює,
-// виявляється тут, а не під час ручної дії. Сценарій 2 (SRS-FUN-66) порівнюється із застосунком.
+// виявляється тут, а не під час ручної дії. Сценарії 2 (SRS-FUN-66) і 3 (SRS-FUN-48) порівнюються
+// із застосунком.
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCore } from '../../src/composition/createCore.js';
 import { createRepositories } from '../../src/outbound/db/repositories/index.js';
 import { PgTransactionManager } from '../../src/outbound/db/transactionManager.js';
+import { createRedis } from '../../src/outbound/queue/bullmqJobQueue.js';
+import { RedisSessionRevocations } from '../../src/outbound/session/redisSessionRevocations.js';
 import { fakeAdapters, TEST_CORE_CONFIG } from '../helpers/core.js';
-import { connect, createCourse, freshSchema, TEST_DB, truncateAll } from '../helpers/db.js';
+import {
+  connect,
+  createCourse,
+  freshSchema,
+  TEST_DB,
+  TEST_REDIS_URL,
+  truncateAll,
+} from '../helpers/db.js';
 import { createAnswer, createAttempt, createQuestion, createUser } from '../helpers/factory.js';
 
 const RUNBOOK = readFileSync(
@@ -27,6 +37,7 @@ beforeAll(async () => {
   appDb = connect('app');
   operator = new pg.Client({ connectionString: TEST_DB.migrator });
   await operator.connect();
+  await operator.query(sqlOf('Знімок результату спроби'));
 });
 afterAll(() => Promise.all([operator.end(), appDb.destroy(), db.destroy()]));
 beforeEach(async () => {
@@ -36,13 +47,22 @@ beforeEach(async () => {
   student = await createUser(db, { email: 'student@chnu.edu.ua' });
 });
 
+/** Блок SQL розділу регламенту. @param {string} heading */
+function sqlOf(heading) {
+  const block = RUNBOOK.split(`## ${heading}`)[1]
+    ?.split('\n## ')[0]
+    .match(/```sql\n([\s\S]*?)```/)?.[1];
+  if (!block) throw new Error(`${heading}: no SQL`);
+  return block;
+}
+
 /**
  * SQL сценарію до COMMIT: змінні psql (`\set`, `:'name'`) замінено значеннями.
  * @param {number} no @param {Record<string, string>} vars
  */
 function scenario(no, vars) {
-  const block = RUNBOOK.split(`## Сценарій ${no}.`)[1]?.match(/```sql\n([\s\S]*?)```/)?.[1];
-  if (!block?.includes('COMMIT;')) throw new Error(`scenario ${no}: no SQL transaction`);
+  const block = sqlOf(`Сценарій ${no}.`);
+  if (!block.includes('COMMIT;')) throw new Error(`scenario ${no}: no transaction`);
   return block
     .replace(/^\\set .*$/gm, '')
     .replace('COMMIT;', '')
@@ -50,6 +70,15 @@ function scenario(no, vars) {
       if (!vars[name]) throw new Error(`scenario ${no}: unknown variable ${name}`);
       return pg.escapeLiteral(vars[name]);
     });
+}
+
+/** Застосунок над тією самою базою даних (роль recall_app). */
+function app() {
+  const tm = new PgTransactionManager(appDb);
+  return createCore(
+    { ...fakeAdapters(), transactionManager: tm, ...createRepositories(tm) },
+    TEST_CORE_CONFIG,
+  );
 }
 
 const audit = async () =>
@@ -164,12 +193,7 @@ describe('operator runbook SQL (docs/engineering/15)', () => {
     expect(await audit()).toMatchObject([{ action: 'delete', entity: 'course' }]);
     await operator.query('ROLLBACK');
 
-    const tm = new PgTransactionManager(appDb);
-    const core = createCore(
-      { ...fakeAdapters(), transactionManager: tm, ...createRepositories(tm) },
-      TEST_CORE_CONFIG,
-    );
-    await core.courses.courseService.deleteCourse(owner, course);
+    await app().courses.courseService.deleteCourse(owner, course);
 
     expect(manual).toEqual(await state());
     expect(manual.attempts.map((a) => a.status).sort()).toEqual([
@@ -185,22 +209,123 @@ describe('operator runbook SQL (docs/engineering/15)', () => {
     expect(result.topics[2]).toMatchObject({ ef: 2.36, nextReview: '2026-10-07' });
   });
 
-  it('scenario 3 pseudonymizes the account', async () => {
+  it('scenario 3 leaves the same database as account deletion in the application', async () => {
+    const add = (/** @type {string} */ table, /** @type {object | object[]} */ values) =>
+      db.insertInto(table).values(values).execute();
     const { id: course } = await createCourse(db, owner);
+    const { id: taught } = await createCourse(db, owner);
+    // Owner видаленого курсу може видалити обліковий запис (SRS-FUN-48).
+    const { id: gone } = await createCourse(db, student);
     await db
-      .insertInto('course_members')
-      .values({ course_id: course, user_id: student, role: 'student' })
+      .updateTable('courses')
+      .set({ deleted_at: new Date() })
+      .where('id', '=', gone)
       .execute();
+    const other = await createUser(db, { email: 'other@chnu.edu.ua' });
+    await add('course_members', [
+      { course_id: course, user_id: student, role: 'student' },
+      { course_id: taught, user_id: student, role: 'co_instructor' },
+      { course_id: course, user_id: other, role: 'student' },
+    ]);
+    const { id: topicId } = await db
+      .insertInto('topics')
+      .values({ course_id: course, title: 'Тема', position: 1 })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    const q = await createQuestion(db, course, owner, { topicId, status: 'approved' });
+    // Однакові дані двох студентів: рядки другого не повинні змінитися.
+    for (const [n, userId] of [student, other].entries()) {
+      const plan = await createAttempt(db, { userId, mode: 'daily_plan', questionIds: [q] });
+      const practice = { userId, mode: /** @type {const} */ ('practice'), courseId: course };
+      const done = await createAttempt(db, { ...practice, questionIds: [q], status: 'finished' });
+      for (const attemptId of [plan, done]) {
+        await createAnswer(db, { attemptId, questionId: q });
+        await add('attempt_events', {
+          attempt_id: attemptId,
+          client_event_id: crypto.randomUUID(),
+          type: 'app_background',
+          occurred_at: new Date(),
+        });
+      }
+      await add('review_states', {
+        user_id: userId,
+        topic_id: topicId,
+        interval_days: 1,
+        repetitions: 1,
+        next_review: '2026-10-07',
+        last_quality: 4,
+        reviewed_on: '2026-10-06',
+      });
+      await add('mastery_confirmations', {
+        user_id: userId,
+        topic_id: topicId,
+        confirmed_by: owner,
+      });
+      const token = (/** @type {number} */ b) => ({
+        user_id: userId,
+        token_hash: Buffer.alloc(32, b + n),
+        expires_at: new Date(Date.now() + 3_600_000),
+      });
+      await add('email_verification_tokens', token(10));
+      await add('password_reset_tokens', token(20));
+      await add('refresh_tokens', { ...token(30), family_id: crypto.randomUUID() });
+    }
+    const { rows: tables } = await operator.query(`SELECT tablename AS name FROM pg_tables
+      WHERE schemaname = 'public' AND tablename NOT LIKE 'kysely_%' AND tablename <> 'audit_log'
+      ORDER BY 1`);
+    const { rows: clock } = await operator.query('SELECT to_jsonb(clock_timestamp()) AS at');
+    /** Усі таблиці, крім журналу; час, змінений після підготовки даних, — «now». */
+    const state = async () => {
+      /** @type {Record<string, any[]>} */ const all = {};
+      for (const { name } of tables)
+        all[name] = (
+          await operator.query(`SELECT to_jsonb(t) AS row FROM ${name} t ORDER BY to_jsonb(t)`)
+        ).rows
+          .map(({ row }) =>
+            JSON.stringify(row, (_, v) =>
+              typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) && v > clock[0].at ? 'now' : v,
+            ),
+          )
+          .sort();
+      return all;
+    };
 
     await operator.query(scenario(3, { user_id: student, operator_id: owner }));
+    const manual = await state();
+    const [manualAudit] = await audit();
+    await operator.query('ROLLBACK');
 
-    const { rows } = await operator.query(
-      'SELECT email, display_name FROM users WHERE deleted_at IS NOT NULL',
-    );
-    expect(rows).toEqual([
-      { email: `deleted-${student}@invalid`, display_name: 'Видалений користувач' },
-    ]);
-    expect(await audit()).toMatchObject([{ action: 'delete', entity: 'user' }]);
-    await operator.query('COMMIT');
+    await app().privacy.privacyService.deleteAccount(student, 'Kv9#plume-river');
+
+    expect(manual).toEqual(await state());
+    expect(manual.mastery_confirmations).toHaveLength(1);
+    const [appAudit] = await audit();
+    // Виконавець ручної дії — оператор; склад курсів у журналі той самий.
+    expect(manualAudit).toMatchObject({
+      actor_id: owner,
+      action: 'delete',
+      entity: 'user',
+      entity_id: student,
+      meta: { reason: 'operator' },
+    });
+    expect(manualAudit.meta.courseIds?.sort()).toEqual(appAudit.meta.courseIds.sort());
+  });
+
+  it('scenario 3 revokes issued access tokens with the key and lifetime the application reads', async () => {
+    const [, prefix, ttl] =
+      RUNBOOK.match(/SET "(revoked:user:)\$1" "\$\(\(\$\(date \+%s\) \+ 1\)\)000" EX (\d+)/) ?? [];
+    expect(Number(ttl)).toBeGreaterThanOrEqual(930); // строк токена 900 с + допуск 30 с
+    const redis = createRedis(TEST_REDIS_URL, () => {});
+    try {
+      const user = { id: student, sessionId: crypto.randomUUID(), iat: Date.now() / 1000 };
+      const revocations = new RedisSessionRevocations(redis, { warn() {}, error() {} });
+      expect(await revocations.isRevoked(user)).toBe(false);
+      const mark = `${Math.floor(Date.now() / 1000) + 1}000`;
+      await redis.set(`${prefix}${student}`, mark, 'EX', Number(ttl));
+      expect(await revocations.isRevoked(user)).toBe(true);
+      await redis.del(`${prefix}${student}`);
+    } finally {
+      redis.disconnect();
+    }
   });
 });
