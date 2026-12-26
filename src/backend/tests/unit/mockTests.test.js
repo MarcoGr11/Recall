@@ -394,6 +394,8 @@ describe('AntiCheatEventService.record mock_test (SRS-FUN-43)', () => {
         lockOwned: async () => ({ id: 'a', mode: 'mock_test', status: 'in_progress' }),
       },
       antiCheatEventRepository: {
+        findKnown: async () => ({ stored: 0, known: [] }),
+        addTotals: async () => {},
         insertEvents: async () => [
           { type: 'app_background', occurred_at: new Date(0), duration_ms: 1500 },
         ],
@@ -407,6 +409,7 @@ describe('AntiCheatEventService.record mock_test (SRS-FUN-43)', () => {
     ).toEqual({
       accepted: 1,
       duplicates: 1,
+      notStored: 0,
     });
     expect(seen).toHaveBeenCalledWith({
       attemptId: 'a',

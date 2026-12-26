@@ -134,7 +134,7 @@ const SLICE = {
     },
     service: 'antiCheatEventService',
     fn: 'record',
-    result: { accepted: 1, duplicates: 0 },
+    result: { accepted: 1, duplicates: 0, notStored: 0 },
     errors: { 400: ['validation-error'], 404: ['not-found'], 409: ['attempt-finished'] },
     reserved: [403],
   },

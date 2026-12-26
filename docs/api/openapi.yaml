@@ -3300,7 +3300,9 @@ paths:
       operationId: recordAttemptEvents
       summary: Події антисписування
       description: |-
-        Приймає пакет буферизованих подій спроби mock_test; повторна доставка за clientEventId не створює записів. Для спроб daily_plan і practice приймаються лише накопичувальні значення totals (exitCount, awayMs) без окремих подій: сервер зберігає більше з наявного і отриманого значення (SRS-FUN-39); events для цих режимів і totals для mock_test (агрегат обчислюється з подій) → 400 validation-error з errors[].pointer. Завершена спроба → 409 attempt-finished.
+        Приймає пакет буферизованих подій спроби mock_test; повторна доставка за clientEventId не створює записів. Для спроб daily_plan і practice приймаються лише накопичувальні значення totals (exitCount, awayMs) без окремих подій: сервер зберігає більше з наявного і отриманого значення (SRS-FUN-39); events для цих режимів і totals для mock_test (агрегат веде сервер за подіями) → 400 validation-error з errors[].pointer. Завершена спроба → 409 attempt-finished.
+
+        Для спроби mock_test зберігається не більше 2000 подій. Події понад межу не зберігаються, але збільшують кількість виходів і час поза тестом; їх кількість — у полі notStored. Відповідь лишається 200, тому клієнт не повторює пакет (SRS-FUN-38). Якщо пакет перетинає межу, зберігаються його перші нові події.
 
         Ролі: student.
       x-srs:
@@ -3334,6 +3336,7 @@ paths:
               example:
                 accepted: 1
                 duplicates: 0
+                notStored: 0
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -3744,6 +3747,7 @@ paths:
                     correct: 5
                     exitCount: 1
                     awayMs: 12000
+                    eventLimitReached: false
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -6322,15 +6326,23 @@ components:
       required:
         - accepted
         - duplicates
+        - notStored
       properties:
         accepted:
           type: integer
           minimum: 0
           maximum: 100
+          description: Кількість збережених подій.
         duplicates:
           type: integer
           minimum: 0
           maximum: 100
+          description: Кількість подій, які вже збережено раніше або повторено в пакеті; в агрегаті не враховуються.
+        notStored:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Кількість подій понад межу 2000 на спробу; враховано лише в агрегаті.
     MockTestPublish:
       type: object
       additionalProperties: false
@@ -6999,6 +7011,7 @@ components:
         - correct
         - exitCount
         - awayMs
+        - eventLimitReached
       properties:
         attemptId:
           type: string
@@ -7035,6 +7048,9 @@ components:
         awayMs:
           type: integer
           minimum: 0
+        eventLimitReached:
+          type: boolean
+          description: Для спроби збережено 2000 подій антисписування; наступні лише збільшують агрегат (SRS-FUN-39).
     LiveAttemptList:
       type: object
       additionalProperties: false

@@ -151,6 +151,7 @@ export function forwardProgressEvents(io, { core, logger }) {
           studentId: s.user_id,
           exitCount: s.exit_count,
           awayMs: s.away_ms,
+          eventLimitReached: s.event_limit_reached,
           ...(events && { events }),
           timestamp: new Date().toISOString(),
         });

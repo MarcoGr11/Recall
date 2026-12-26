@@ -267,7 +267,7 @@ describe('sample → generation → moderation → publication → attempt → r
         { clientEventId: crypto.randomUUID(), type: 'app_foreground', occurredAt: at },
       ],
     });
-    expect(ev.body).toEqual({ accepted: 2, duplicates: 0 });
+    expect(ev.body).toEqual({ accepted: 2, duplicates: 0, notStored: 0 });
     const q = first.questions[0];
     const correct = await db
       .selectFrom('question_options')

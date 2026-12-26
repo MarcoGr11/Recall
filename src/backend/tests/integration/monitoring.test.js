@@ -310,6 +310,7 @@ describe('live attempts snapshot (SRS-FUN-71, SRS-FUN-39)', () => {
         correct: 1,
         exitCount: 2,
         awayMs: 5000,
+        eventLimitReached: false,
       }),
     ]);
     const otherRes = await as(app, other.owner).get(`/courses/${other.id}/live-attempts`);

@@ -438,6 +438,7 @@ export class PgAttemptRepository extends PgRepository {
     const { rows } = await sql`
       SELECT t.id AS attempt_id, t.user_id, u.display_name, u.email, t.mode, t.started_at,
              t.deadline_at, t.exit_count, t.away_ms,
+             (SELECT count(*)::int FROM attempt_events e WHERE e.attempt_id = t.id) AS event_count,
              count(a.id)::int AS answered,
              (count(a.id) FILTER (WHERE a.is_correct))::int AS correct
       FROM attempts t
@@ -458,6 +459,7 @@ export class PgAttemptRepository extends PgRepository {
     const { rows } = await sql`
       SELECT t.id AS attempt_id, t.user_id, t.mode, t.status, t.started_at, t.deadline_at,
              t.exit_count, t.away_ms,
+             (SELECT count(*)::int FROM attempt_events e WHERE e.attempt_id = t.id) AS event_count,
              array(SELECT DISTINCT q.course_id FROM attempt_questions aq
                    JOIN questions q ON q.id = aq.question_id
                    WHERE aq.attempt_id = t.id) AS course_ids

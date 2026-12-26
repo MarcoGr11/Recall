@@ -3,6 +3,7 @@
 // лише owner і co_instructor, події прогресу після COMMIT, вихід з кімнати після виключення
 // або видалення курсу, auth.expired за строком токена, ліміт подій клієнта.
 import { createServer } from 'node:http';
+import { sql } from 'kysely';
 import { io as connectClient } from 'socket.io-client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCore } from '../../src/composition/createCore.js';
@@ -337,7 +338,25 @@ describe('progress events after COMMIT (SRS-FUN-43)', () => {
     // Повторна доставка: агрегат той самий, нових подій немає.
     const again = next(teacher, 'attempt.events');
     await as(c.student).post(`/attempts/${attempt.id}/events`, { events: [leave] });
-    expect(await again).toMatchObject({ exitCount: 1, events: [] });
+    expect(await again).toMatchObject({ exitCount: 1, events: [], eventLimitReached: false });
+
+    // Понад межу 2000 (SEC-06): поштучно — лише збережена подія, решта — тільки в лічильнику.
+    await sql`
+      INSERT INTO attempt_events (attempt_id, client_event_id, type, occurred_at)
+      SELECT ${attempt.id}, gen_random_uuid(), 'screenshot', now() FROM generate_series(1, 1998)
+    `.execute(db);
+    const more = Array.from({ length: 3 }, () => ({
+      ...leave,
+      clientEventId: crypto.randomUUID(),
+    }));
+    const across = next(teacher, 'attempt.events');
+    await as(c.student).post(`/attempts/${attempt.id}/events`, { events: more.slice(0, 2) });
+    const update = await across;
+    expect(update.events).toHaveLength(1);
+    expect(update).toMatchObject({ exitCount: 3, eventLimitReached: true });
+    const beyond = next(teacher, 'attempt.events');
+    await as(c.student).post(`/attempts/${attempt.id}/events`, { events: more.slice(2) });
+    expect(await beyond).toMatchObject({ exitCount: 4, awayMs: 28_000, events: [] });
   });
 
   it('removed co-instructor leaves the room; deleted course → the owner leaves too', async () => {
