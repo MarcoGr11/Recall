@@ -20,11 +20,17 @@ import {
 
 /** @typedef {import('../../ports/index.js').PageRequest} PageRequest */
 
+/** Строк зберігання видаленого курсу (рішення 11.12.2026) і межа одного запуску очищення. */
+const COURSE_RETENTION_DAYS = 30;
+const PURGE_COURSES_PER_RUN = 50;
+
 export class CourseService {
   /**
    * @param {object} deps
    * @param {import('../../ports/index.js').ICourseRepository} deps.courseRepository
+   * @param {import('../../ports/index.js').ICoursePurgeRepository} deps.coursePurgeRepository
    * @param {import('../../ports/index.js').IUserRepository} deps.userRepository
+   * @param {import('../../ports/index.js').ILogger} deps.logger
    * @param {import('../../ports/index.js').ITransactionManager} deps.transactionManager
    * @param {import('./contentAuditLog.js').ContentAuditLog} deps.contentAuditLog
    * @param {import('../../ports/index.js').ICourseRooms} [deps.courseRooms]
@@ -430,6 +436,28 @@ export class CourseService {
       return row;
     });
     await this.deps.fileStorage.remove(m.storage_key).catch(() => {});
+  }
+
+  /**
+   * Щодобова задача maintenance (SRS-FUN-66, BR-12): файли, а потім рядки курсів, видалених понад
+   * 30 днів тому. Файли — першими: після збою рядки лишаються, і наступний запуск повторює
+   * очищення. Збій одного курсу не зупиняє інші.
+   * @returns {Promise<number>} кількість очищених курсів
+   */
+  async purgeDeleted(now = new Date()) {
+    const { coursePurgeRepository: repo, fileStorage, logger } = this.deps;
+    const before = new Date(now.getTime() - COURSE_RETENTION_DAYS * 86_400_000);
+    let purged = 0;
+    for (const courseId of await repo.listDeletedBefore(before, PURGE_COURSES_PER_RUN)) {
+      try {
+        for (const key of await repo.storageKeys(courseId)) await fileStorage.remove(key);
+        await repo.purge(courseId);
+        purged += 1;
+      } catch (err) {
+        logger.error({ err, courseId }, 'deleted course purge failed, will be retried');
+      }
+    }
+    return purged;
   }
 
   // ---------- внутрішні кроки ----------

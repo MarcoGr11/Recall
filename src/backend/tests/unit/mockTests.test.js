@@ -425,6 +425,7 @@ describe('MaintenanceJobHandler daily (SRS-FUN-49)', () => {
     expect(await handle(/** @type {any} */ ({ id: '1', name: SCHEDULES.daily.id }))).toEqual({
       expiredAttemptIds: [],
       purgedEvents: 3,
+      purgedCourses: 0,
     });
     expect(purge).toHaveBeenCalledWith(kyivToday(new Date()));
   });

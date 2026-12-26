@@ -173,7 +173,8 @@ services:
       ANTHROPIC_API_KEY_FILE: /run/secrets/anthropic_api_key
     secrets: [worker_database_url, redis_url, smtp_password, anthropic_api_key]
     volumes:
-      - files:/data/files:ro
+      # Запис — для очищення видалених курсів (SRS-FUN-66).
+      - files:/data/files
     # edge — вихід до Claude API; порт не публікується.
     networks: [edge, internal]
     healthcheck:
@@ -208,6 +209,12 @@ services:
       - ${BACKUP_DIR:?}:/backup
     tmpfs: [/tmp]
     networks: [internal]
+    healthcheck:
+      test: [CMD, /usr/local/bin/healthcheck.sh]
+      interval: 1m
+      timeout: 10s
+      start_period: 15m
+      retries: 3
     depends_on:
       migrate:
         condition: service_completed_successfully
