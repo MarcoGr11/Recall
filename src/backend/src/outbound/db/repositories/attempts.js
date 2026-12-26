@@ -338,7 +338,8 @@ export class PgAttemptRepository extends PgRepository {
   /**
    * Неархівні теми невидалених курсів, де користувач — student: останні 10 відповідей без
    * voided для mastery (SRS-FUN-46), кількість відповідей, ReviewState, підтвердження засвоєння
-   * і дати заходів для правила завершеності курсу (SRS-FUN-58, SRS-FUN-60).
+   * і дати заходів для правила завершеності курсу (SRS-FUN-58, SRS-FUN-60). З'єднання через
+   * attempt_questions — щоб планувальник не сканував усю таблицю answers (BR-24).
    * @type {IAttemptRepository['listStudentTopics']}
    */
   async listStudentTopics(userId) {
@@ -346,8 +347,9 @@ export class PgAttemptRepository extends PgRepository {
       WITH mine AS (
         SELECT q.topic_id, a.is_correct,
                row_number() OVER (PARTITION BY q.topic_id ORDER BY a.answered_at DESC, a.id) AS rn
-        FROM answers a
-        JOIN attempts t ON t.id = a.attempt_id
+        FROM attempts t
+        JOIN attempt_questions aq ON aq.attempt_id = t.id
+        JOIN answers a ON a.attempt_id = aq.attempt_id AND a.question_id = aq.question_id
         JOIN questions q ON q.id = a.question_id
         WHERE t.user_id = ${userId} AND NOT a.voided
       )

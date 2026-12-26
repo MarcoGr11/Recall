@@ -10,8 +10,8 @@ pg.types.setTypeParser(pg.types.builtins.DATE, (v) => v);
  *   query_timeout?: number }} DbTimeouts */
 
 /**
- * Тайм-аути з'єднань (§2.5.1, 14-DevOps). statement_timeout 5 с: найважчий запит (план дня) —
- * 81 мс на 540 тис. відповідей, запас понад 50 разів. query_timeout на 1 с довший — спрацьовує,
+ * Тайм-аути з'єднань (§2.5.1, 14-DevOps). statement_timeout 5 с: найважчий запит (теплова
+ * карта) — 29 мс на 540 тис. відповідей, запас понад 100 разів. query_timeout на 1 с довший — спрацьовує,
  * коли сервер не відповідає зовсім (пауза, розрив мережі) і statement_timeout не діє.
  * connectionTimeoutMillis 2 с — вільного з'єднання немає або сервер недоступний.
  */
@@ -23,6 +23,7 @@ export const DB_TIMEOUTS = Object.freeze({
 });
 
 /**
+ * jit = off: запити API короткі, компіляція плану довша за виконання (BR-24).
  * onError — розрив простою з'єднання пулу з боку сервера: без обробника pg-pool породжує
  * необроблену подію 'error' і процес завершується; пул сам замінює з'єднання.
  * @param {{ connectionString: string, max: number, timeouts?: DbTimeouts,
@@ -30,7 +31,7 @@ export const DB_TIMEOUTS = Object.freeze({
  * @returns {Kysely<any>}
  */
 export function createDb({ connectionString, max, timeouts = DB_TIMEOUTS, onError = () => {} }) {
-  const pool = new pg.Pool({ connectionString, max, ...timeouts });
+  const pool = new pg.Pool({ connectionString, max, options: '-c jit=off', ...timeouts });
   pool.on('error', onError);
   return new Kysely({ dialect: new PostgresDialect({ pool }) });
 }
