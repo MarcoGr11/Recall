@@ -2,7 +2,7 @@
 
 ## Контейнеризація — Docker + docker-compose
 
-Один образ `src/backend/Dockerfile` (multi-stage, `node:24-alpine`, користувач `node`, у фінальному шарі немає npm і corepack) запускає всі процеси backend; процес обирає команда контейнера.
+Один образ `src/backend/Dockerfile` (multi-stage, `node:24-alpine`, користувач `node`, у фінальному шарі немає npm і corepack) запускає всі процеси backend; процес обирає команда контейнера. Образи backend і `backup` під час збирання виконують `apk upgrade --no-cache`: латки ОС не чекають нового digest базового образу (підрозділ 2.4 [2_design.md](../2_design.md)).
 
 Сервіси `docker-compose.yml` (середовище розробки, реалізовано 07.12.2026):
 
