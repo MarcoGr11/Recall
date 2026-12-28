@@ -1,13 +1,13 @@
 # Один образ для Backend API, Generation Worker і одноразового сервісу migrate (§2.2.2).
 # Збірка з кореня репозиторію: docker build -f src/backend/Dockerfile .
-FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS deps
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY src/backend/package.json src/backend/
 RUN npm ci --omit=dev --ignore-scripts -w src/backend --include-workspace-root=false \
   && npm cache clean --force
 
-FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 ENV NODE_ENV=production
 # Латки ОС поверх закріпленого digest: не чекати нового базового образу (§2.4, CVE-2026-124747).
 RUN apk upgrade --no-cache
